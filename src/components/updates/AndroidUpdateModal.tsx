@@ -15,31 +15,45 @@ export function AndroidUpdateModal() {
   const theme = useColorTheme();
   const modalVisible = useAndroidUpdateStore((s) => s.modalVisible);
   const phase = useAndroidUpdateStore((s) => s.phase);
-  const manifest = useAndroidUpdateStore((s) => s.manifest);
+  const majorRelease = useAndroidUpdateStore((s) => s.majorRelease);
+  const otaManifest = useAndroidUpdateStore((s) => s.otaManifest);
   const isForced = useAndroidUpdateStore((s) => s.isForced);
   const downloadProgress = useAndroidUpdateStore((s) => s.downloadProgress);
   const errorMessage = useAndroidUpdateStore((s) => s.errorMessage);
-  const startDownloadAndInstall = useAndroidUpdateStore(
-    (s) => s.startDownloadAndInstall,
-  );
-  const openUnknownSourcesSettings = useAndroidUpdateStore(
-    (s) => s.openUnknownSourcesSettings,
-  );
-  const retryInstallAfterPermission = useAndroidUpdateStore(
-    (s) => s.retryInstallAfterPermission,
-  );
-  const openBrowserFallback = useAndroidUpdateStore(
-    (s) => s.openBrowserFallback,
+  const applyOtaUpdate = useAndroidUpdateStore((s) => s.applyOtaUpdate);
+  const restartForOta = useAndroidUpdateStore((s) => s.restartForOta);
+  const openMajorDownloadPage = useAndroidUpdateStore(
+    (s) => s.openMajorDownloadPage,
   );
   const dismissModal = useAndroidUpdateStore((s) => s.dismissModal);
 
-  if (!modalVisible || !manifest) {
+  if (!modalVisible || (!majorRelease && !otaManifest)) {
     return null;
   }
 
-  const sizeText = formatApkSize(manifest.sizeBytes);
-  const isDownloading = phase === 'downloading';
-  const isPermissionRequired = phase === 'permission-required';
+  const isMajor = Boolean(majorRelease);
+  const isDownloading = phase === 'ota-downloading';
+  const isOtaReady = phase === 'ota-ready';
+
+  const title = isMajor
+    ? isForced
+      ? '发现重要版本更新'
+      : '发现新版本（原生整包）'
+    : isOtaReady
+      ? '热更新已就绪'
+      : '发现轻量热更新';
+
+  const versionLabel = isMajor
+    ? `v${majorRelease?.version ?? ''}`
+    : `${otaManifest?.version ?? ''}（补丁 ${otaManifest?.otaId ?? ''}）`;
+
+  const sizeText = formatApkSize(
+    isMajor ? majorRelease?.sizeBytes : otaManifest?.sizeBytes,
+  );
+
+  const changelog = isMajor
+    ? (majorRelease?.changelog ?? [])
+    : (otaManifest?.changelog ?? []);
 
   return (
     <Modal
@@ -64,17 +78,17 @@ export function AndroidUpdateModal() {
         >
           <View style={styles.header}>
             <Text style={[styles.title, { color: theme.colors.text }]}>
-              {isForced ? '发现重要版本更新' : '发现新版本'}
+              {title}
             </Text>
             <Text style={[styles.versionBadge, { color: theme.colors.accent }]}>
-              v{manifest.version}
+              {versionLabel}
               {sizeText ? ` · ${sizeText}` : ''}
             </Text>
           </View>
 
           <ScrollView style={styles.changelogScroll}>
-            {manifest.changelog.length > 0 ? (
-              manifest.changelog.map((line, index) => (
+            {changelog.length > 0 ? (
+              changelog.map((line, index) => (
                 <Text
                   key={`changelog-${index}`}
                   style={[
@@ -121,7 +135,7 @@ export function AndroidUpdateModal() {
                   { color: theme.colors.textSecondary },
                 ]}
               >
-                正在下载更新包... {downloadProgress}%
+                正在下载并校验补丁... {downloadProgress}%
               </Text>
             </View>
           ) : null}
@@ -132,47 +146,75 @@ export function AndroidUpdateModal() {
             </Text>
           ) : null}
 
-          {isPermissionRequired ? (
-            <View style={styles.actionsColumn}>
+          {isMajor ? (
+            <View style={styles.actionsRow}>
+              {!isForced ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void dismissModal()}
+                  style={[
+                    styles.secondaryBtn,
+                    styles.flexBtn,
+                    { backgroundColor: theme.colors.controlBg },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.secondaryBtnText,
+                      { color: theme.colors.text },
+                    ]}
+                  >
+                    稍后
+                  </Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
-                onPress={() => void openUnknownSourcesSettings()}
+                onPress={() => void openMajorDownloadPage()}
                 style={[
                   styles.primaryBtn,
+                  styles.flexBtn,
                   { backgroundColor: theme.colors.accent },
                 ]}
               >
-                <Text style={styles.primaryBtnText}>前往开启「安装未知应用」</Text>
+                <Text style={styles.primaryBtnText}>前往 GitHub 下载</Text>
               </Pressable>
+            </View>
+          ) : isOtaReady ? (
+            <View style={styles.actionsRow}>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => void retryInstallAfterPermission()}
+                onPress={() => void dismissModal()}
                 style={[
                   styles.secondaryBtn,
+                  styles.flexBtn,
                   { backgroundColor: theme.colors.controlBg },
                 ]}
               >
                 <Text
-                  style={[styles.secondaryBtnText, { color: theme.colors.text }]}
+                  style={[
+                    styles.secondaryBtnText,
+                    { color: theme.colors.text },
+                  ]}
                 >
-                  我已开启，继续安装
+                  稍后重启
                 </Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => void openBrowserFallback()}
-                style={styles.linkBtn}
+                onPress={() => void restartForOta()}
+                style={[
+                  styles.primaryBtn,
+                  styles.flexBtn,
+                  { backgroundColor: theme.colors.accent },
+                ]}
               >
-                <Text
-                  style={[styles.linkBtnText, { color: theme.colors.accent }]}
-                >
-                  改为浏览器下载安装包
-                </Text>
+                <Text style={styles.primaryBtnText}>立即重启生效</Text>
               </Pressable>
             </View>
           ) : (
             <View style={styles.actionsRow}>
-              {!isForced && !isDownloading ? (
+              {!isDownloading ? (
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => void dismissModal()}
@@ -195,7 +237,7 @@ export function AndroidUpdateModal() {
               <Pressable
                 accessibilityRole="button"
                 disabled={isDownloading}
-                onPress={() => void startDownloadAndInstall()}
+                onPress={() => void applyOtaUpdate()}
                 style={[
                   styles.primaryBtn,
                   styles.flexBtn,
@@ -210,23 +252,11 @@ export function AndroidUpdateModal() {
                     ? `下载中 ${downloadProgress}%`
                     : phase === 'error'
                       ? '重试更新'
-                      : '立即更新'}
+                      : '立即热更新'}
                 </Text>
               </Pressable>
             </View>
           )}
-
-          {phase === 'error' ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void openBrowserFallback()}
-              style={styles.linkBtn}
-            >
-              <Text style={[styles.linkBtnText, { color: theme.colors.accent }]}>
-                使用浏览器下载 APK
-              </Text>
-            </Pressable>
-          ) : null}
         </View>
       </View>
     </Modal>
@@ -291,9 +321,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
   },
-  actionsColumn: {
-    gap: spacing.sm,
-  },
   flexBtn: {
     flex: 1,
   },
@@ -316,14 +343,6 @@ const styles = StyleSheet.create({
   },
   secondaryBtnText: {
     fontSize: 15,
-    fontWeight: '600',
-  },
-  linkBtn: {
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  linkBtnText: {
-    fontSize: 13,
     fontWeight: '600',
   },
 });

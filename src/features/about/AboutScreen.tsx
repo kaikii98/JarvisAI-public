@@ -53,8 +53,9 @@ export function AboutScreen({ info }: { info?: AppInfo }) {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const androidHasUpdate = useAndroidUpdateStore((s) => s.hasAvailableUpdate);
   const androidLatestVersion = useAndroidUpdateStore(
-    (s) => s.manifest?.version ?? null,
+    (s) => s.majorRelease?.version ?? s.otaManifest?.version ?? null,
   );
+  const androidActiveOtaId = useAndroidUpdateStore((s) => s.activeOtaId);
   const androidPhase = useAndroidUpdateStore((s) => s.phase);
   const checkAndroidManually = useAndroidUpdateStore((s) => s.checkManually);
   const year = new Date().getFullYear();
@@ -70,11 +71,15 @@ export function AboutScreen({ info }: { info?: AppInfo }) {
         setOtaStatusText(null);
         return;
       }
-      if (res.status === 'update-available' && res.manifest) {
-        setOtaStatusText(`发现 v${res.manifest.version}`);
+      if (res.kind === 'major-release') {
+        setOtaStatusText(`发现 v${res.version}`);
         return;
       }
-      if (res.status === 'up-to-date') {
+      if (res.kind === 'ota-available') {
+        setOtaStatusText(`发现补丁 ${res.otaManifest.version}`);
+        return;
+      }
+      if (res.kind === 'up-to-date') {
         setOtaStatusText('已是最新');
         Alert.alert('检查完成', res.message);
         return;
@@ -152,9 +157,12 @@ export function AboutScreen({ info }: { info?: AppInfo }) {
   };
 
   const otaVersionPrefix = otaInfo.appVersion ? `v${otaInfo.appVersion} · ` : '';
+  const androidPatchLabel = androidActiveOtaId
+    ? `补丁 ${androidActiveOtaId}`
+    : '检查更新';
   const androidStatusLabel = androidHasUpdate && androidLatestVersion
-    ? `发现 v${androidLatestVersion}`
-    : (otaStatusText ?? '检查更新');
+    ? `发现 ${androidLatestVersion}`
+    : (otaStatusText ?? androidPatchLabel);
   const otaRowValue =
     Platform.OS === 'android'
       ? `${otaVersionPrefix}${androidStatusLabel}`

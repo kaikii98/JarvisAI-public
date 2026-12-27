@@ -11,7 +11,11 @@
 └── releases/
     ├── android/
     │   ├── latest.json
-    │   └── JarvisAI-3.2.0-android-release.apk
+    │   ├── JarvisAI-3.2.0-android-release.apk
+    │   └── ota/
+    │       ├── manifest.json
+    │       └── bundles/
+    │           └── ota-3.1.0-202612280045.bundle
     └── plugins/
         └── jarvis-minilinux-plugin-v0.1.0-arm64-v8a.apk   # 预留槽位
 ```
@@ -38,10 +42,14 @@ dl.trumpcard.cn {
     handle_path /releases/* {
         root * /var/www/dl.trumpcard.cn/releases
 
-        # 清单文件禁用强缓存，确保客户端第一时间感知新版
-        @manifest path /android/latest.json
+        # 清单文件禁用强缓存，确保客户端第一时间感知新版与 OTA 补丁
+        @manifest path /android/latest.json /android/ota/manifest.json
         header @manifest Cache-Control "no-cache, no-store, must-revalidate"
         header @manifest Pragma "no-cache"
+
+        # OTA Bundle 长缓存（文件名含 otaId）
+        @bundle path /android/ota/bundles/*
+        header @bundle Cache-Control "public, max-age=31536000, immutable"
 
         # APK 安装包允许缓存并明确 MIME 类型
         @apk path *.apk
@@ -107,7 +115,20 @@ node scripts/gen-android-update-manifest.mjs \
 
 生成后将 APK 与 `latest.json` 上传至服务器 `/var/www/dl.trumpcard.cn/releases/android/` 即可。
 
-## 6. Mini-Linux 插件直链预留说明
+## 6. 日常 JS 级 OTA 热更新（方案 B，推荐用于纯 TS/JS/UI 改动）
+
+当不涉及原生权限/依赖变更（`runtimeVersion` 不变）时，直接本地一键导出并上传至 `/var/www/dl.trumpcard.cn/releases/android/ota/`：
+
+```bash
+node scripts/build-android-ota.mjs --changelog "优化对话体验|修复已知问题"
+scp -r dist/android-ota/bundles dist/android-ota/manifest.json <USER>@<SERVER_HOST>:/var/www/dl.trumpcard.cn/releases/android/ota/
+```
+
+客户端安全底线：
+- 仅当 `ota/manifest.json` 的 `runtimeVersion` 与当前安装包完全一致时才会下载应用；若发现 `latest.json` 有大版本升级或 `runtimeVersion` 不匹配，弹窗直接引导“前往 GitHub 下载”。
+- 仅接受 `https://` 地址并强制校验 `sha256`；新 Bundle 首次启动若未完成挂载确认，下次启动自动回滚至上一个稳定版本或内置 Bundle。
+
+## 7. Mini-Linux 插件直链预留说明
 
 `src/services/sandbox/sandboxBridge.ts` 中已保留 `MINI_LINUX_DIRECT_APK_URL = ''`（默认留空时回退到 GitHub Releases）。
 后续将插件 APK 上传到 `/var/www/dl.trumpcard.cn/releases/plugins/jarvis-minilinux-plugin-v0.1.0-arm64-v8a.apk` 后，只需将 `MINI_LINUX_DIRECT_APK_URL` 指向：

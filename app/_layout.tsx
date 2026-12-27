@@ -9,6 +9,7 @@ import { useChatStore } from '@/stores/chatStore';
 import { useDesktopLinkStore } from '@/stores/desktopLinkStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useAndroidUpdateStore } from '@/stores/androidUpdateStore';
+import { confirmAndroidOtaBootSuccess } from '@/services/updates/androidOtaService';
 import { checkForOtaUpdateSilently } from '@/services/updates/otaUpdateService';
 
 export default function RootLayout() {
@@ -33,6 +34,7 @@ export default function RootLayout() {
   }, [hydrateDesktopLink]);
 
   useEffect(() => {
+    void confirmAndroidOtaBootSuccess();
     void checkForOtaUpdateSilently();
     void useAndroidUpdateStore.getState().checkSilently();
   }, []);

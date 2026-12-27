@@ -1,10 +1,16 @@
 /**
- * 安卓端自建整包更新配置（集中管理域名与路径，便于后续切换 CDN/镜像）。
+ * 安卓端自建整包与 JS OTA 热更新配置（集中管理域名与路径）。
  */
 export const DEFAULT_ANDROID_UPDATE_BASE_URL = 'https://dl.trumpcard.cn';
 
 export const ANDROID_UPDATE_MANIFEST_URL =
   `${DEFAULT_ANDROID_UPDATE_BASE_URL}/releases/android/latest.json`;
+
+export const ANDROID_OTA_MANIFEST_URL =
+  `${DEFAULT_ANDROID_UPDATE_BASE_URL}/releases/android/ota/manifest.json`;
+
+export const ANDROID_GITHUB_RELEASES_URL =
+  'https://github.com/marcuslong0618/JarvisAI-public/releases';
 
 export const ANDROID_UPDATE_CHECK_TIMEOUT_MS = 8000;
 

@@ -9,6 +9,7 @@ const {
 const UPDATER_FILES = [
   'JarvisApkInstallerModule.kt',
   'JarvisApkInstallerPackage.kt',
+  'JarvisOtaStore.kt',
 ];
 
 const INSTALL_PERMISSION = 'android.permission.REQUEST_INSTALL_PACKAGES';
@@ -22,6 +23,7 @@ const FILE_PROVIDER_PATHS_XML = `<?xml version="1.0" encoding="utf-8"?>
 </paths>
 `;
 const PACKAGE_IMPORT = 'import com.jarvisai.app.updater.JarvisApkInstallerPackage';
+const OTA_STORE_IMPORT = 'import com.jarvisai.app.updater.JarvisOtaStore';
 const PACKAGE_REGISTER_CALL = 'add(JarvisApkInstallerPackage())';
 
 /**
@@ -138,6 +140,24 @@ function withApkInstallerManifest(config) {
       application.provider.push(providerEntry);
     }
 
+    // 禁用 expo-updates 原生宿主拦截，确保自建 JarvisOtaStore 的 jsBundleFilePath 生效
+    if (!Array.isArray(application['meta-data'])) {
+      application['meta-data'] = [];
+    }
+    const updatesEnabledMeta = application['meta-data'].find(
+      (m) => m?.$?.['android:name'] === 'expo.modules.updates.ENABLED',
+    );
+    if (updatesEnabledMeta) {
+      updatesEnabledMeta.$['android:value'] = 'false';
+    } else {
+      application['meta-data'].push({
+        $: {
+          'android:name': 'expo.modules.updates.ENABLED',
+          'android:value': 'false',
+        },
+      });
+    }
+
     return modConfig;
   });
 }
@@ -177,6 +197,23 @@ function withApkInstallerMainApplication(config) {
         applyRegex,
         `$1\n          ${PACKAGE_REGISTER_CALL}`,
       );
+    }
+
+    if (!contents.includes(OTA_STORE_IMPORT)) {
+      contents = contents.replace(
+        PACKAGE_IMPORT,
+        `${PACKAGE_IMPORT}\n${OTA_STORE_IMPORT}`,
+      );
+    }
+
+    if (!contents.includes('JarvisOtaStore.resolveStartupBundlePath')) {
+      const hostRegex = /(ExpoReactHostFactory\.getDefaultReactHost\s*\(\s*context\s*=\s*applicationContext\s*,)/;
+      if (hostRegex.test(contents)) {
+        contents = contents.replace(
+          hostRegex,
+          `$1\n      jsBundleFilePath = JarvisOtaStore.resolveStartupBundlePath(applicationContext),`,
+        );
+      }
     }
 
     modConfig.modResults.contents = contents;

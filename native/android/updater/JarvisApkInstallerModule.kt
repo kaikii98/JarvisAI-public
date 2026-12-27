@@ -158,4 +158,66 @@ class JarvisApkInstallerModule(
       promise.reject("ERR_INSTALL_APK", e.message, e)
     }
   }
+
+  @ReactMethod
+  fun getOtaStatus(promise: Promise) {
+    try {
+      val status = JarvisOtaStore.getOtaStatus(reactContext)
+      val map = Arguments.createMap().apply {
+        putString("activeOtaId", status["activeOtaId"] as? String)
+        putString("activeRuntimeVersion", status["activeRuntimeVersion"] as? String)
+        putString("pendingOtaId", status["pendingOtaId"] as? String)
+        putString("rolledBackOtaId", status["rolledBackOtaId"] as? String)
+        putString("runtimeVersion", status["runtimeVersion"] as? String ?: "")
+      }
+      promise.resolve(map)
+    } catch (e: Exception) {
+      promise.reject("ERR_OTA_STATUS", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun activateOtaBundle(
+    filePath: String,
+    otaId: String,
+    runtimeVersion: String,
+    promise: Promise,
+  ) {
+    ioExecutor.execute {
+      try {
+        val file = normalizeFilePath(filePath)
+        JarvisOtaStore.activateBundle(reactContext, file.absolutePath, otaId, runtimeVersion)
+        promise.resolve(true)
+      } catch (e: Exception) {
+        promise.reject("ERR_OTA_ACTIVATE", e.message, e)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun confirmOtaBootSuccess(promise: Promise) {
+    try {
+      JarvisOtaStore.confirmBootSuccess(reactContext)
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.reject("ERR_OTA_CONFIRM", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun reloadApp(promise: Promise) {
+    try {
+      val launchIntent = reactContext.packageManager.getLaunchIntentForPackage(reactContext.packageName)
+      if (launchIntent == null) {
+        promise.reject("ERR_RELOAD_APP", "无法获取应用启动 Intent")
+        return
+      }
+      launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+      reactContext.startActivity(launchIntent)
+      promise.resolve(true)
+      Runtime.getRuntime().exit(0)
+    } catch (e: Exception) {
+      promise.reject("ERR_RELOAD_APP", e.message, e)
+    }
+  }
 }
