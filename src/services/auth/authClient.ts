@@ -2,11 +2,14 @@ import { useSyncExternalStore } from 'react';
 import {
   createSseParser,
 } from '@/services/providers/sseParser';
-import type {
-  AdapterMessage,
-  ChatCompletionResult,
-  UsageStats,
+import {
+  normalizeToolCalls,
+  type AdapterMessage,
+  type AdapterToolCall,
+  type ChatCompletionResult,
+  type UsageStats,
 } from '@/services/providers/openAICompatibleAdapter';
+import type { OpenAIToolDefinition } from '@/types/tools';
 import type { SecureKeyValueStore } from '@/services/security/apiKeyStore';
 import { redact } from '@/utils/redact';
 
@@ -268,6 +271,8 @@ export interface CloudChatStreamRequest {
   temperature?: number | null;
   maxTokens?: number | null;
   reasoningEffort?: 'low' | 'medium' | 'high';
+  tools?: readonly OpenAIToolDefinition[];
+  toolChoice?: 'auto' | 'none';
 }
 
 export interface CloudChatStreamOptions {
@@ -943,6 +948,12 @@ export class JarvisHubClient {
             temperature: request.temperature ?? undefined,
             max_tokens: request.maxTokens ?? undefined,
             reasoning_effort: request.reasoningEffort,
+            ...(request.tools && request.tools.length > 0
+              ? {
+                  tools: request.tools,
+                  tool_choice: request.toolChoice ?? 'auto',
+                }
+              : {}),
             stream: true,
           }),
           signal: controller.signal,
@@ -976,20 +987,23 @@ export class JarvisHubClient {
           ? (jsonData.choices as Array<Record<string, unknown>>)
           : [];
         const msg = choices[0]?.message as Record<string, unknown> | undefined;
+        const toolCalls = normalizeToolCalls(msg?.tool_calls);
         const textContent =
           typeof msg?.content === 'string' && msg.content.length > 0
             ? msg.content
             : typeof msg?.reasoning_content === 'string'
               ? msg.reasoning_content
               : '';
-        if (textContent.length === 0) {
+        if (textContent.length === 0 && toolCalls.length === 0) {
           throw mapHttpToAuthError(
             502,
             'empty_response',
             '云端模型未返回有效内容，请检查模型配置或稍后重试。',
           );
         }
-        handlers.onDelta(textContent);
+        if (textContent.length > 0) {
+          handlers.onDelta(textContent);
+        }
         void this.refreshQuotaSilent();
         const rawUsage = jsonData?.usage as UsageStats | undefined;
         return {
@@ -997,11 +1011,13 @@ export class JarvisHubClient {
           finishReason:
             typeof choices[0]?.finish_reason === 'string'
               ? choices[0].finish_reason
-              : 'stop',
+              : toolCalls.length > 0
+                ? 'tool_calls'
+                : 'stop',
           usage: rawUsage ? normalizeUsage(rawUsage) ?? rawUsage : null,
           providerRequestId: response.headers.get('x-request-id'),
           latencyMs: Date.now() - startedAt,
-          toolCalls: [],
+          toolCalls,
         };
       }
 
@@ -1011,6 +1027,10 @@ export class JarvisHubClient {
       let finishReason: string | null = null;
       let usage: UsageStats | null = null;
       let sawDone = false;
+      const toolCallParts = new Map<
+        number,
+        { id: string | null; name: string; arguments: string }
+      >();
 
       const consume = (events: ReturnType<typeof parser.push>): void => {
         for (const event of events) {
@@ -1019,6 +1039,22 @@ export class JarvisHubClient {
             handlers.onDelta(event.content);
           } else if (event.kind === 'reasoning_delta') {
             reasoningAccumulated += event.content;
+          } else if (event.kind === 'tool_call_delta') {
+            const current = toolCallParts.get(event.index) ?? {
+              id: null,
+              name: '',
+              arguments: '',
+            };
+            if (event.id !== undefined) {
+              current.id = event.id;
+            }
+            if (event.name !== undefined) {
+              current.name = event.name;
+            }
+            if (event.argumentsDelta !== undefined) {
+              current.arguments += event.argumentsDelta;
+            }
+            toolCallParts.set(event.index, current);
           } else if (event.kind === 'error') {
             if (event.code === 'insufficient_credits') {
               throw new CloudInsufficientCreditsError(event.message);
@@ -1053,12 +1089,28 @@ export class JarvisHubClient {
         consume(parser.end());
       }
 
-      if (accumulated.length === 0 && reasoningAccumulated.length > 0) {
+      const toolCalls: AdapterToolCall[] = [...toolCallParts.entries()]
+        .sort(([left], [right]) => left - right)
+        .flatMap(([index, part]) => {
+          const name = part.name.trim();
+          if (name.length === 0) {
+            return [];
+          }
+          return [
+            {
+              id: part.id ?? `toolcall_cloud_${index}`,
+              type: 'function' as const,
+              function: { name, arguments: part.arguments },
+            },
+          ];
+        });
+
+      if (accumulated.length === 0 && reasoningAccumulated.length > 0 && toolCalls.length === 0) {
         accumulated = reasoningAccumulated;
         handlers.onDelta(reasoningAccumulated);
       }
 
-      if (accumulated.length === 0) {
+      if (accumulated.length === 0 && toolCalls.length === 0) {
         throw mapHttpToAuthError(
           502,
           'empty_response',
@@ -1075,7 +1127,7 @@ export class JarvisHubClient {
         usage: usage ? normalizeUsage(usage) ?? usage : null,
         providerRequestId: response.headers.get('x-request-id'),
         latencyMs: Date.now() - startedAt,
-        toolCalls: [],
+        toolCalls,
       };
     } finally {
       clearTimeout(timer);

@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import {
   RealChatEngine,
   type ChatEngineDeps,
   type ChatEngineRunInput,
 } from '@/services/ai/chatEngine';
+import { jarvisHubClient } from '@/services/auth/authClient';
 import { BudgetGuard } from '@/services/budget/budgetGuard';
 import { SqliteBudgetLedger } from '@/services/budget/sqliteBudgetLedger';
 import { migrate } from '@/services/database/migrate';
@@ -637,5 +638,135 @@ describe('AGENT-TOOLS-02：自动路由与收口修复', () => {
     expect(harness.calls[4]?.toolChoice).toBeUndefined();
     expect(harness.calls[4]?.messages.at(-1)?.content).toContain('已达到工具调用次数上限');
     expect(harness.getToolExecutions()).toBe(MAX_TOOL_ROUNDS);
+  });
+
+  it('云端模型（cloud:gpt-6.2-sol）支持注入 run_local_sandbox 并完成多轮工具调用', async () => {
+    const harness = await createHarness([{ content: 'unused', toolCalls: [] }]);
+    const sandboxExec = jest.fn(async (args: Record<string, unknown>) => ({
+      content: JSON.stringify({ exitCode: 0, stdout: `ran:${String(args.command ?? '')}` }),
+      summary: `执行 ${String(args.command ?? '')}`,
+    }));
+
+    const cloudEngine = new RealChatEngine({
+      providerRepo: harness.repo,
+      keyStore: new SecureKeyStore(new MemoryBackend()),
+      budget: harness.budget,
+      adapter: {
+        streamChatCompletion: async () => {
+          throw new Error('cloud path should not call BYOK adapter');
+        },
+      },
+      dynamicToolResolver: async () => [
+        {
+          name: 'run_local_sandbox',
+          description: 'Execute shell command in local Linux sandbox',
+          parameters: {
+            type: 'object',
+            properties: { command: { type: 'string' } },
+            required: ['command'],
+          },
+          execute: sandboxExec,
+        },
+      ],
+    });
+
+    const snapSpy = jest.spyOn(jarvisHubClient, 'getSnapshot').mockReturnValue({
+      hydrated: true,
+      loggedIn: true,
+      baseUrl: 'https://hub.example.com',
+      user: null,
+      models: [
+        {
+          id: 'gpt-6.2-sol',
+          display_name: 'GPT-6.2 Sol',
+          tier: 'catalog',
+          credits_per_1k_input: 1,
+          credits_per_1k_output: 2,
+          max_tokens: 4096,
+        },
+      ],
+      selectedModelId: 'gpt-6.2-sol',
+      lastSyncAt: null,
+    });
+
+    const capturedRequests: Array<Parameters<typeof jarvisHubClient.streamCloudChatCompletion>[0]> = [];
+    const streamSpy = jest
+      .spyOn(jarvisHubClient, 'streamCloudChatCompletion')
+      .mockImplementationOnce(async (req) => {
+        capturedRequests.push(req);
+        return {
+          content: '',
+          finishReason: 'tool_calls',
+          usage: { inputTokens: 20, outputTokens: 10, cachedInputTokens: 0, reasoningTokens: 0 },
+          providerRequestId: 'req-cloud-1',
+          latencyMs: 30,
+          toolCalls: [
+            {
+              id: 'call_cloud_1',
+              type: 'function',
+              function: { name: 'run_local_sandbox', arguments: '{"command":"pwd"}' },
+            },
+          ],
+        };
+      })
+      .mockImplementationOnce(async (req) => {
+        capturedRequests.push(req);
+        return {
+          content: '',
+          finishReason: 'tool_calls',
+          usage: { inputTokens: 35, outputTokens: 12, cachedInputTokens: 0, reasoningTokens: 0 },
+          providerRequestId: 'req-cloud-2',
+          latencyMs: 30,
+          toolCalls: [
+            {
+              id: 'call_cloud_2',
+              type: 'function',
+              function: { name: 'run_local_sandbox', arguments: '{"command":"ls -la"}' },
+            },
+          ],
+        };
+      })
+      .mockImplementationOnce(async (req, _opts, handlers) => {
+        capturedRequests.push(req);
+        handlers.onDelta('任务完成！');
+        return {
+          content: '任务完成！',
+          finishReason: 'stop',
+          usage: { inputTokens: 50, outputTokens: 8, cachedInputTokens: 0, reasoningTokens: 0 },
+          providerRequestId: 'req-cloud-3',
+          latencyMs: 25,
+          toolCalls: [],
+        };
+      });
+
+    try {
+      const result = await cloudEngine.run(
+        runInput(harness, {
+          preferredModelId: 'cloud:gpt-6.2-sol',
+          webSearchEnabled: false,
+        }),
+      );
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.content).toBe('任务完成！');
+      expect(result.toolTraces).toHaveLength(2);
+      expect(sandboxExec).toHaveBeenCalledTimes(2);
+      expect(capturedRequests).toHaveLength(3);
+      expect(capturedRequests[0]?.tools?.[0]?.function.name).toBe('run_local_sandbox');
+      expect(capturedRequests[0]?.toolChoice).toBe('auto');
+
+      // 第 2 轮请求必须包含第 1 轮的 assistant.tool_calls 与 role: "tool" 结果
+      const round2Msgs = capturedRequests[1]?.messages ?? [];
+      expect(round2Msgs.some((m) => m.role === 'assistant' && (m.tool_calls?.length ?? 0) === 1)).toBe(true);
+      expect(round2Msgs.some((m) => m.role === 'tool' && m.tool_call_id === 'call_cloud_1')).toBe(true);
+
+      // 第 3 轮请求必须包含第 2 轮的 role: "tool" 结果
+      const round3Msgs = capturedRequests[2]?.messages ?? [];
+      expect(round3Msgs.some((m) => m.role === 'tool' && m.tool_call_id === 'call_cloud_2')).toBe(true);
+    } finally {
+      snapSpy.mockRestore();
+      streamSpy.mockRestore();
+    }
   });
 });

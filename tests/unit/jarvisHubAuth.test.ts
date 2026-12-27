@@ -388,4 +388,63 @@ describe('JarvisHubClient', () => {
     expect(res.content).toBe('思考过程...');
     expect(deltas.join('')).toBe('思考过程...');
   });
+
+  it('forwards tools and parses streaming delta.tool_calls without throwing empty_response', async () => {
+    const store = createMemoryStore();
+    await store.setItemAsync('jarvis.auth.accessToken', 'valid-token');
+
+    let capturedBody: Record<string, unknown> = {};
+    const toolFetch = jest.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/v1/chat/completions')) {
+        capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        return new Response(
+          [
+            'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"run_local_sandbox","arguments":"{\\"command\\":"}}]}}]}\n\n',
+            'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"ls -la\\"}"}}]}}]}\n\n',
+            'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n',
+            'data: [DONE]\n\n',
+          ].join(''),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      }
+      return jsonResponse({ balance_credits: 99 });
+    });
+
+    const client = new JarvisHubClient({
+      store,
+      fetchImpl: toolFetch as unknown as typeof fetch,
+      initialBaseUrl: 'https://hub.example.com',
+    });
+
+    const result = await client.streamCloudChatCompletion(
+      {
+        model: 'cloud:gpt-6.2-sol',
+        messages: [{ role: 'user', content: '查看目录' }],
+        tools: [
+          {
+            type: 'function',
+            function: {
+              name: 'run_local_sandbox',
+              description: 'Run command in sandbox',
+              parameters: { type: 'object', properties: { command: { type: 'string' } } },
+            },
+          },
+        ],
+        toolChoice: 'auto',
+      },
+      {},
+      { onDelta: () => {} },
+    );
+
+    expect(capturedBody.tool_choice).toBe('auto');
+    expect(Array.isArray(capturedBody.tools)).toBe(true);
+    expect(result.finishReason).toBe('tool_calls');
+    expect(result.toolCalls).toEqual([
+      {
+        id: 'call_1',
+        type: 'function',
+        function: { name: 'run_local_sandbox', arguments: '{"command":"ls -la"}' },
+      },
+    ]);
+  });
 });

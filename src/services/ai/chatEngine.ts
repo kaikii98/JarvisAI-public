@@ -374,108 +374,6 @@ export class RealChatEngine implements ChatEngine {
     };
   }
 
-  private async runCloudChat(
-    input: ChatEngineRunInput,
-    selectionInfo: ChatSelectionInfo,
-  ): Promise<ChatEngineRunResult> {
-    const baseSystemPrompt = await this.deps.providerRepo.getChatSystemPrompt();
-    let activePersona: Persona | null = null;
-    try {
-      activePersona = this.deps.personaRepo
-        ? await this.deps.personaRepo.getActivePersona()
-        : null;
-    } catch {
-      activePersona = null;
-    }
-    const systemPrompt = buildPersonaSystemPrompt({
-      persona: activePersona,
-      baseSystemPrompt,
-      memoryContext: null,
-      toolGuidance: null,
-      jailbreak: { ...DEFAULT_JAILBREAK_PROFILE },
-    });
-    const context = buildChatContext({
-      systemPrompt,
-      history: input.history,
-      contextWindowTokens: 32_768,
-      maxOutputTokens: 4096,
-    });
-    if (context.messages.length === 0) {
-      return this.failure('empty_context', '没有可发送的对话内容。', selectionInfo);
-    }
-    const chatTemperature = await this.deps.providerRepo.getChatTemperature();
-    try {
-      const res = await jarvisHubClient.streamCloudChatCompletion(
-        {
-          model: selectionInfo.apiModelId,
-          messages: context.messages,
-          temperature: chatTemperature,
-          maxTokens: null,
-          reasoningEffort:
-            input.reasoningEffort !== undefined && input.reasoningEffort !== 'default'
-              ? input.reasoningEffort
-              : undefined,
-        },
-        {
-          signal: input.signal,
-          timeoutMs: this.deps.streamTimeoutMs ?? DEFAULT_STREAM_TIMEOUT_MS,
-        },
-        {
-          onDelta: input.onDelta,
-        },
-      );
-      return {
-        ok: true,
-        content: res.content,
-        usage: res.usage,
-        usageSource: res.usage ? 'provider' : 'estimated',
-        costMicroCny: 0,
-        providerRequestId: res.providerRequestId,
-        finishReason: res.finishReason,
-        latencyMs: res.latencyMs,
-        selection: selectionInfo,
-        memoryUsage: null,
-        toolTraces: [],
-      };
-    } catch (error) {
-      if (error instanceof CloudInsufficientCreditsError) {
-        return {
-          ok: false,
-          phase: 'http',
-          message: error.guidance.message,
-          httpStatus: 402,
-          providerCode: 'insufficient_credits',
-          settledCostMicroCny: 0,
-          selection: selectionInfo,
-          toolTraces: [],
-        };
-      }
-      if (error instanceof AuthError) {
-        return {
-          ok: false,
-          phase: error.code === 'NETWORK' ? 'network' : 'http',
-          message: error.message,
-          httpStatus: error.httpStatus,
-          providerCode: error.code,
-          settledCostMicroCny: 0,
-          selection: selectionInfo,
-          toolTraces: [],
-        };
-      }
-      const detail = normalizeFailure(error);
-      return {
-        ok: false,
-        phase: detail.phase,
-        message: detail.message,
-        httpStatus: detail.httpStatus,
-        providerCode: detail.providerCode,
-        settledCostMicroCny: 0,
-        selection: selectionInfo,
-        toolTraces: [],
-      };
-    }
-  }
-
   constructor(private readonly deps: ChatEngineDeps) {}
 
   async preflight(input: {
@@ -545,64 +443,71 @@ export class RealChatEngine implements ChatEngine {
   }
 
   async run(input: ChatEngineRunInput): Promise<ChatEngineRunResult> {
+    let cloudSelection: ChatSelectionInfo | null = null;
     if (isCloudModelId(input.preferredModelId)) {
-      const cloudSelection = this.resolveCloudSelection(input.preferredModelId);
-      if (cloudSelection !== null) {
-        return this.runCloudChat(input, cloudSelection);
-      }
+      cloudSelection = this.resolveCloudSelection(input.preferredModelId);
     }
 
-    const resolved = await resolveChatSelection(
-      this.deps.providerRepo,
-      input.preferredModelId,
-    );
-    if ('reason' in resolved) {
-      const cloudFallback = this.resolveCloudSelection(null);
-      if (cloudFallback !== null) {
-        return this.runCloudChat(input, cloudFallback);
-      }
-      return this.failure(resolved.reason, resolved.message, null);
-    }
-    const selectionInfo = toSelectionInfo(resolved);
-
-    // 密钥
+    let resolved: Exclude<Awaited<ReturnType<typeof resolveChatSelection>>, { reason: string }> | null = null;
     let bearerKey: string | null = null;
-    try {
-      bearerKey = await this.deps.keyStore.readApiKey(resolved.provider.id);
-    } catch {
-      const cloudFallback = this.resolveCloudSelection(null);
-      if (cloudFallback !== null) {
-        return this.runCloudChat(input, cloudFallback);
-      }
-      return this.failure(
-        'no_api_key',
-        '读取 API Key 失败（SecureStore 不可用）。',
-        selectionInfo,
+
+    if (cloudSelection === null) {
+      const candidate = await resolveChatSelection(
+        this.deps.providerRepo,
+        input.preferredModelId,
       );
-    }
-    if (bearerKey === null) {
-      const cloudFallback = this.resolveCloudSelection(null);
-      if (cloudFallback !== null) {
-        return this.runCloudChat(input, cloudFallback);
+      if ('reason' in candidate) {
+        cloudSelection = this.resolveCloudSelection(null);
+        if (cloudSelection === null) {
+          return this.failure(candidate.reason, candidate.message, null);
+        }
+      } else {
+        const candidateInfo = toSelectionInfo(candidate);
+        try {
+          bearerKey = await this.deps.keyStore.readApiKey(candidate.provider.id);
+        } catch {
+          cloudSelection = this.resolveCloudSelection(null);
+          if (cloudSelection === null) {
+            return this.failure(
+              'no_api_key',
+              '读取 API Key 失败（SecureStore 不可用）。',
+              candidateInfo,
+            );
+          }
+        }
+        if (cloudSelection === null && bearerKey === null) {
+          cloudSelection = this.resolveCloudSelection(null);
+          if (cloudSelection === null) {
+            return this.failure(
+              'no_api_key',
+              `Provider「${candidate.provider.name}」未保存 API Key。`,
+              candidateInfo,
+            );
+          }
+        }
+        if (cloudSelection === null) {
+          if (candidate.price === null) {
+            return this.failure('price_missing', '模型未配置价格。', candidateInfo);
+          }
+          if (candidate.price.currency === 'USD' && candidate.fxRate === null) {
+            return this.failure(
+              'fx_missing',
+              '美元计价缺少有效汇率配置。',
+              candidateInfo,
+            );
+          }
+          resolved = candidate;
+        }
       }
-      return this.failure(
-        'no_api_key',
-        `Provider「${resolved.provider.name}」未保存 API Key。`,
-        selectionInfo,
-      );
     }
 
-    // 价格与汇率
-    if (resolved.price === null) {
-      return this.failure('price_missing', '模型未配置价格。', selectionInfo);
-    }
-    if (resolved.price.currency === 'USD' && resolved.fxRate === null) {
-      return this.failure(
-        'fx_missing',
-        '美元计价缺少有效汇率配置。',
-        selectionInfo,
-      );
-    }
+    const isCloud = cloudSelection !== null;
+    const selectionInfo = cloudSelection ?? toSelectionInfo(resolved!);
+    const effectiveProviderId = isCloud ? CLOUD_PROVIDER_ID : resolved!.provider.id;
+    const effectiveApiModelId = isCloud ? cloudSelection!.apiModelId : resolved!.model.apiModelId;
+    const effectiveBaseUrl = isCloud ? jarvisHubClient.getBaseUrl() : resolved!.provider.baseUrl;
+    const effectiveContextWindow = isCloud ? 32_768 : resolved!.model.contextWindowTokens;
+    const effectiveMaxOutputTokens = isCloud ? 4096 : resolved!.model.maxOutputTokens;
 
     // 上下文：系统安全规则 → 工具授权 → 基础指令 → 当前 Persona → JME 记忆。
     // Persona 读取失败或为空时仅降级为人格缺失，不阻断 AI 请求。
@@ -631,7 +536,7 @@ export class RealChatEngine implements ChatEngine {
             userMessage,
             persona: activePersona,
             conversationId: input.conversationId,
-            contextWindowTokens: resolved.model.contextWindowTokens,
+            contextWindowTokens: effectiveContextWindow,
             projectId: input.projectId ?? null,
           });
           memoryContext = retrieved?.context ?? null;
@@ -664,8 +569,9 @@ export class RealChatEngine implements ChatEngine {
     const searchProvider = searchSettings?.provider ?? null;
     // AGENT-TOOLS-02：auto 下 DashScope 通道且模型未列入例外名单时自动走原生联网。
     const autoNativeCandidate =
+      !isCloud &&
       searchProvider === 'auto' &&
-      supportsDashScopeNativeSearch(resolved.provider.baseUrl, resolved.model.apiModelId);
+      supportsDashScopeNativeSearch(effectiveBaseUrl, effectiveApiModelId);
     let enableSearch =
       (searchProvider !== null && isNativeSearchProvider(searchProvider)) ||
       autoNativeCandidate;
@@ -699,6 +605,9 @@ export class RealChatEngine implements ChatEngine {
     // 先经过智能中枢路由。若判定为 direct_chat，零额外调用直接回落下方原流式路径。
     // 含图片附件的请求直接走多模态视觉流式通道。
     if (
+      !isCloud &&
+      resolved !== null &&
+      bearerKey !== null &&
       !hasImageAttachments &&
       this.deps.jaiProvider !== undefined &&
       this.deps.jaiToolRegistry !== undefined
@@ -840,7 +749,7 @@ export class RealChatEngine implements ChatEngine {
             persona: activePersona,
             memoryContext,
             projectId: input.projectId ?? null,
-            contextWindowTokens: resolved.model.contextWindowTokens,
+            contextWindowTokens: effectiveContextWindow,
             maxOutputTokens: resolved.model.maxOutputTokens,
             primaryModelLabel: resolved.model.displayName,
             fastModelLabel: jaiSettings.fastModelRef,
@@ -928,8 +837,8 @@ export class RealChatEngine implements ChatEngine {
     const context = buildChatContext({
       systemPrompt,
       history: input.history,
-      contextWindowTokens: resolved.model.contextWindowTokens,
-      maxOutputTokens: resolved.model.maxOutputTokens,
+      contextWindowTokens: effectiveContextWindow,
+      maxOutputTokens: effectiveMaxOutputTokens,
     });
     if (context.messages.length === 0) {
       return this.failure('empty_context', '没有可发送的对话内容。', selectionInfo);
@@ -1004,8 +913,8 @@ export class RealChatEngine implements ChatEngine {
     // T05：请求开始日志。只记录元数据（模型、会话、规模），不含 Key、正文或消息内容。
     const requestStartedAt = Date.now();
     logger.info('chat request started', {
-      providerId: resolved.provider.id,
-      modelId: resolved.model.apiModelId,
+      providerId: effectiveProviderId,
+      modelId: effectiveApiModelId,
       conversationId: input.conversationId,
       messageCount: conversation.length,
       estimatedInputTokens: context.estimatedInputTokens,
@@ -1043,49 +952,51 @@ export class RealChatEngine implements ChatEngine {
         : [...baseOpenAITools, ...dynamicOpenAITools];
 
       const estimatedInputTokens = estimateConversationTokens(conversation);
-      let reservation: Awaited<ReturnType<BudgetGuard['reserve']>>;
-      try {
-        reservation = await this.deps.budget.reserve({
-          conversationId: input.conversationId,
-          providerId: resolved.provider.id,
-          providerName: resolved.provider.name,
-          modelId: resolved.model.id,
-          modelName: resolved.model.displayName,
-          apiModelId: resolved.model.apiModelId,
-          price: resolved.price,
-          fxRate: resolved.fxRate,
-          estimatedInputTokens,
-          maxOutputTokens: resolved.model.maxOutputTokens,
-        });
-      } catch (error) {
-        if (error instanceof BudgetExhaustedError) {
-          return this.failureWithCost(
-            'budget',
-            error.message,
-            selectionInfo,
-            totalCostMicroCny,
-            toolTraces,
-          );
+      let reservation: Awaited<ReturnType<BudgetGuard['reserve']>> | null = null;
+      if (!isCloud && resolved !== null && resolved.price !== null) {
+        try {
+          reservation = await this.deps.budget.reserve({
+            conversationId: input.conversationId,
+            providerId: resolved.provider.id,
+            providerName: resolved.provider.name,
+            modelId: resolved.model.id,
+            modelName: resolved.model.displayName,
+            apiModelId: resolved.model.apiModelId,
+            price: resolved.price,
+            fxRate: resolved.fxRate,
+            estimatedInputTokens,
+            maxOutputTokens: resolved.model.maxOutputTokens,
+          });
+        } catch (error) {
+          if (error instanceof BudgetExhaustedError) {
+            return this.failureWithCost(
+              'budget',
+              error.message,
+              selectionInfo,
+              totalCostMicroCny,
+              toolTraces,
+            );
+          }
+          if (error instanceof MissingFxRateError) {
+            return this.failureWithCost(
+              'fx_missing',
+              error.message,
+              selectionInfo,
+              totalCostMicroCny,
+              toolTraces,
+            );
+          }
+          if (error instanceof BudgetStateError) {
+            return this.failureWithCost(
+              'price_missing',
+              error.message,
+              selectionInfo,
+              totalCostMicroCny,
+              toolTraces,
+            );
+          }
+          throw error;
         }
-        if (error instanceof MissingFxRateError) {
-          return this.failureWithCost(
-            'fx_missing',
-            error.message,
-            selectionInfo,
-            totalCostMicroCny,
-            toolTraces,
-          );
-        }
-        if (error instanceof BudgetStateError) {
-          return this.failureWithCost(
-            'price_missing',
-            error.message,
-            selectionInfo,
-            totalCostMicroCny,
-            toolTraces,
-          );
-        }
-        throw error;
       }
 
       let roundText = '';
@@ -1093,59 +1004,110 @@ export class RealChatEngine implements ChatEngine {
         ReturnType<OpenAICompatibleAdapter['streamChatCompletion']>
       >;
       try {
-        roundResult = await this.deps.adapter.streamChatCompletion(
-          {
-            baseUrl: resolved.provider.baseUrl,
-            chatCompletionsPath: resolved.provider.chatCompletionsPath,
-            extraHeaders: {},
-            // OpenCode Go 要求稳定会话 ID：只取持久化的 Conversation ID，
-            // 不使用消息 ID、模型 ID、API Key 或每次请求新建的 UUID。
-            sessionId: isOpenCodeGoPreset(resolved.provider.presetKey)
-              ? input.conversationId
-              : null,
-          },
-          { bearerKey },
-          {
-            apiModelId: resolved.model.apiModelId,
-            messages: conversation,
-            maxOutputTokens: resolved.model.maxOutputTokens,
-            temperature: mergeJailbreakTemperature(
-              await this.deps.providerRepo.getChatTemperature(),
-              jailbreakProfile.level,
-              requestKind,
-            ),
-            maxTokensField:
-              resolved.model.maxTokensField === 'max_completion_tokens'
-                ? 'max_completion_tokens'
-                : 'max_tokens',
-            reasoningEffort:
-              input.reasoningEffort === undefined ||
-              input.reasoningEffort === 'default'
-                ? undefined
-                : input.reasoningEffort,
-            ...(availableTools.length === 0
-              ? {}
-              : { tools: availableTools, toolChoice: 'auto' as const }),
-            enableSearch,
-          },
-          {
-            timeoutMs: this.deps.streamTimeoutMs ?? DEFAULT_STREAM_TIMEOUT_MS,
-            signal: input.signal,
-          },
-          {
-            onDelta: (chunk) => {
-              roundText += chunk;
-              input.onDelta(chunk);
-            },
-          },
+        const roundTemp = mergeJailbreakTemperature(
+          await this.deps.providerRepo.getChatTemperature(),
+          jailbreakProfile.level,
+          requestKind,
         );
+        const reasoningEffort =
+          input.reasoningEffort === undefined || input.reasoningEffort === 'default'
+            ? undefined
+            : input.reasoningEffort;
+
+        if (isCloud) {
+          roundResult = await jarvisHubClient.streamCloudChatCompletion(
+            {
+              model: effectiveApiModelId,
+              messages: conversation,
+              temperature: roundTemp,
+              maxTokens: null,
+              reasoningEffort,
+              ...(availableTools.length === 0
+                ? {}
+                : { tools: availableTools, toolChoice: 'auto' as const }),
+            },
+            {
+              signal: input.signal,
+              timeoutMs: this.deps.streamTimeoutMs ?? DEFAULT_STREAM_TIMEOUT_MS,
+            },
+            {
+              onDelta: (chunk) => {
+                roundText += chunk;
+                input.onDelta(chunk);
+              },
+            },
+          );
+        } else {
+          roundResult = await this.deps.adapter.streamChatCompletion(
+            {
+              baseUrl: resolved!.provider.baseUrl,
+              chatCompletionsPath: resolved!.provider.chatCompletionsPath,
+              extraHeaders: {},
+              // OpenCode Go 要求稳定会话 ID：只取持久化的 Conversation ID，
+              // 不使用消息 ID、模型 ID、API Key 或每次请求新建的 UUID。
+              sessionId: isOpenCodeGoPreset(resolved!.provider.presetKey)
+                ? input.conversationId
+                : null,
+            },
+            { bearerKey: bearerKey! },
+            {
+              apiModelId: resolved!.model.apiModelId,
+              messages: conversation,
+              maxOutputTokens: resolved!.model.maxOutputTokens,
+              temperature: roundTemp,
+              maxTokensField:
+                resolved!.model.maxTokensField === 'max_completion_tokens'
+                  ? 'max_completion_tokens'
+                  : 'max_tokens',
+              reasoningEffort,
+              ...(availableTools.length === 0
+                ? {}
+                : { tools: availableTools, toolChoice: 'auto' as const }),
+              enableSearch,
+            },
+            {
+              timeoutMs: this.deps.streamTimeoutMs ?? DEFAULT_STREAM_TIMEOUT_MS,
+              signal: input.signal,
+            },
+            {
+              onDelta: (chunk) => {
+                roundText += chunk;
+                input.onDelta(chunk);
+              },
+            },
+          );
+        }
       } catch (error) {
+        if (error instanceof CloudInsufficientCreditsError) {
+          return {
+            ok: false,
+            phase: 'http',
+            message: error.guidance.message,
+            httpStatus: 402,
+            providerCode: 'insufficient_credits',
+            settledCostMicroCny: totalCostMicroCny,
+            selection: selectionInfo,
+            toolTraces,
+          };
+        }
+        if (error instanceof AuthError) {
+          return {
+            ok: false,
+            phase: error.code === 'NETWORK' ? 'network' : 'http',
+            message: error.message,
+            httpStatus: error.httpStatus,
+            providerCode: error.code,
+            settledCostMicroCny: totalCostMicroCny,
+            selection: selectionInfo,
+            toolTraces,
+          };
+        }
         const detail = normalizeFailure(error);
         // T05：请求失败日志。只记录失败类型与 HTTP 状态，不记录服务端原始 message，
         // 以免其中包含敏感内容。
         logger.warn('chat request failed', {
-          providerId: resolved.provider.id,
-          modelId: resolved.model.apiModelId,
+          providerId: effectiveProviderId,
+          modelId: effectiveApiModelId,
           conversationId: input.conversationId,
           totalMs: Date.now() - requestStartedAt,
           phase: detail.phase,
@@ -1153,23 +1115,26 @@ export class RealChatEngine implements ChatEngine {
           providerCode: safeErrorCode(detail.providerCode),
         });
         // 失败/取消也必须结算（按估算），不能当 0 成本。
-        const estimatedUsage = estimateUsage(estimatedInputTokens, roundText);
-        try {
-          const settlement = await this.deps.budget.settle(reservation, {
-            requestStatus:
-              detail.phase === 'aborted' ? 'aborted' : 'failed',
-            messageId: input.messageId,
-            usage: detail.phase === 'aborted' ? estimatedUsage : null,
-            usageSource: 'estimated',
-            latencyMs: null,
-            providerRequestId: null,
-            note: `对话请求失败：${detail.phase}`,
-          });
-          totalCostMicroCny += settlement.costMicroCny;
-        } catch {
-          // 结算异常不应覆盖原始错误；预留 TTL 回收兜底。
+        if (reservation !== null) {
+          const estimatedUsage = estimateUsage(estimatedInputTokens, roundText);
+          try {
+            const settlement = await this.deps.budget.settle(reservation, {
+              requestStatus:
+                detail.phase === 'aborted' ? 'aborted' : 'failed',
+              messageId: input.messageId,
+              usage: detail.phase === 'aborted' ? estimatedUsage : null,
+              usageSource: 'estimated',
+              latencyMs: null,
+              providerRequestId: null,
+              note: `对话请求失败：${detail.phase}`,
+            });
+            totalCostMicroCny += settlement.costMicroCny;
+          } catch {
+            // 结算异常不应覆盖原始错误；预留 TTL 回收兜底。
+          }
         }
         if (
+          !isCloud &&
           nativeFallbackAvailable &&
           enableSearch &&
           detail.phase === 'http' &&
@@ -1224,20 +1189,22 @@ export class RealChatEngine implements ChatEngine {
       providerRequestId = roundResult.providerRequestId ?? providerRequestId;
       finishReason = roundResult.finishReason;
 
-      try {
-        const settlement = await this.deps.budget.settle(reservation, {
-          requestStatus: 'success',
-          messageId: input.messageId,
-          usage: roundUsage,
-          usageSource,
-          latencyMs: roundResult.latencyMs,
-          providerRequestId: roundResult.providerRequestId,
-          note: roundIndex === 0 ? null : `工具调用第 ${roundIndex} 轮`,
-        });
-        totalCostMicroCny += settlement.costMicroCny;
-      } catch (error) {
-        // 结算异常不覆盖已成功的模型响应；预留 TTL 回收兜底并留日志。
-        logger.error('chat settlement failed', error);
+      if (reservation !== null) {
+        try {
+          const settlement = await this.deps.budget.settle(reservation, {
+            requestStatus: 'success',
+            messageId: input.messageId,
+            usage: roundUsage,
+            usageSource,
+            latencyMs: roundResult.latencyMs,
+            providerRequestId: roundResult.providerRequestId,
+            note: roundIndex === 0 ? null : `工具调用第 ${roundIndex} 轮`,
+          });
+          totalCostMicroCny += settlement.costMicroCny;
+        } catch (error) {
+          // 结算异常不覆盖已成功的模型响应；预留 TTL 回收兜底并留日志。
+          logger.error('chat settlement failed', error);
+        }
       }
 
       if (roundResult.toolCalls.length === 0) {
@@ -1252,7 +1219,7 @@ export class RealChatEngine implements ChatEngine {
           refusalRetrySent = true;
           logger.info('jailbreak refusal detected, retrying once', {
             conversationId: input.conversationId,
-            modelId: resolved.model.id,
+            modelId: effectiveApiModelId,
           });
           if (roundText.length > 0) {
             conversation.push({ role: 'assistant', content: roundText });
@@ -1321,8 +1288,8 @@ export class RealChatEngine implements ChatEngine {
 
     // T05：请求完成日志。只记录耗时与用量来源，不记录输出正文。
     logger.info('chat request completed', {
-      providerId: resolved.provider.id,
-      modelId: resolved.model.apiModelId,
+      providerId: effectiveProviderId,
+      modelId: effectiveApiModelId,
       conversationId: input.conversationId,
       totalMs: Date.now() - requestStartedAt,
       latencyMs: totalLatencyMs,
