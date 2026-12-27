@@ -183,7 +183,7 @@ class CloudAccountService:
             return bool(self._session.get("access_token_enc") and self._session.get("refresh_token_enc"))
 
     # ------------------------------------------------------------------ http helpers
-    def _client(self, timeout: float = 15.0) -> httpx.Client:
+    def _client(self, timeout: float = 20.0) -> httpx.Client:
         kwargs: Dict[str, Any] = {"timeout": timeout}
         if self._transport is not None:
             kwargs["transport"] = self._transport
@@ -313,12 +313,21 @@ class CloudAccountService:
 
         for attempt in range(max_attempts):
             try:
-                with self._client(timeout=12.0) as client:
+                with self._client(timeout=18.0) as client:
                     resp = client.post(
                         f"{base_url}/v1/auth/refresh",
-                        json={"refresh_token": refresh_token},
+                        json={
+                            "refresh_token": refresh_token,
+                            "device_fingerprint": self.device_fingerprint,
+                        },
                     )
             except Exception as exc:
+                LOGGER.warning(
+                    "cloud refresh network error (attempt=%d/%d): %s",
+                    attempt + 1,
+                    max_attempts,
+                    redact_text(str(exc)),
+                )
                 last_exc = ApiError(
                     502,
                     "cloud_unreachable",
@@ -332,13 +341,29 @@ class CloudAccountService:
             if resp.status_code in (401, 403):
                 err_code = self._extract_error_code(resp)
                 if err_code in _FATAL_REFRESH_ERROR_CODES:
+                    LOGGER.warning(
+                        "cloud refresh fatal auth error; clearing local session (status=%d, code=%s)",
+                        resp.status_code,
+                        err_code,
+                    )
                     self._clear_session()
                     raise ApiError(401, "cloud_reauth_required", "云端登录已过期，请重新登录")
+                LOGGER.warning(
+                    "cloud refresh non-fatal %d (%s); keeping local session intact",
+                    resp.status_code,
+                    err_code,
+                )
                 # Non-fatal 401/403 (e.g., transient gateway/WAF block without fatal error code):
                 # keep local session intact and surface error without logging user out.
                 self._raise_from_response(resp)
 
             if resp.status_code == 429 or resp.status_code >= 500:
+                LOGGER.warning(
+                    "cloud refresh transient HTTP %d (attempt=%d/%d); keeping local session",
+                    resp.status_code,
+                    attempt + 1,
+                    max_attempts,
+                )
                 if attempt + 1 < max_attempts:
                     time.sleep(self._retry_backoff_base * (2**attempt))
                     continue
@@ -570,7 +595,7 @@ class CloudAccountService:
     def list_models(self) -> Dict[str, Any]:
         current_base = self.base_url
         try:
-            with self._client(timeout=6.0) as client:
+            with self._client(timeout=12.0) as client:
                 resp = client.get(f"{current_base}/v1/models")
             if resp.status_code == 200:
                 data = resp.json()

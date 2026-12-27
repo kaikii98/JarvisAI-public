@@ -33,6 +33,7 @@ class FakeCloudServer:
         self.models_raise_network_error = False
         self.refresh_responses: list[httpx.Response | Exception] = []
         self.refresh_delay_seconds = 0.0
+        self.last_refresh_body: dict | None = None
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -121,6 +122,7 @@ class FakeCloudServer:
 
         if path == "/v1/auth/refresh":
             self.refresh_calls += 1
+            self.last_refresh_body = body if isinstance(body, dict) else {}
             if self.refresh_delay_seconds > 0:
                 import time
                 time.sleep(self.refresh_delay_seconds)
@@ -465,6 +467,8 @@ def test_cloud_single_flight_concurrent_refresh_and_persistence(home: Path):
         )
 
     assert fake.refresh_calls == 1
+    assert fake.last_refresh_body is not None
+    assert len(str(fake.last_refresh_body.get("device_fingerprint") or "")) > 0
     assert all(tok == "test-access-token-v2" for tok in results)
 
     # Verify new access & refresh tokens are persisted across restart
