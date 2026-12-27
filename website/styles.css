@@ -227,13 +227,26 @@ button, input { font-family: inherit; }
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 8px 18px;
   font-size: 12px;
   color: var(--text-muted);
   margin-bottom: 42px;
 }
 
-.hero-meta span.sep { color: #3f3f46; }
+.hero-meta span.sep { display: none; }
+
+.hero-meta > span,
+.hero-meta > a,
+.hero-meta > button {
+  display: inline-flex;
+  align-items: center;
+}
+
+.hero-meta a:hover,
+.footer-inner a:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
 
 /* Live Seat Bar */
 .seat-bar {
@@ -511,12 +524,15 @@ button, input { font-family: inherit; }
 }
 
 .u-tag {
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: #ffffff;
-  color: #000000;
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #e4e4e7;
+  border: 1px solid #2e2e34;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
+  cursor: default;
+  user-select: none;
 }
 
 .u-rule {
@@ -1162,25 +1178,34 @@ footer {
   gap: 12px;
 }
 
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
 /* Toast */
 .toast {
   position: fixed;
-  bottom: 24px;
+  bottom: 72px;
   left: 50%;
   transform: translateX(-50%) translateY(20px);
   background: #ffffff;
   color: #000000;
   padding: 10px 18px;
-  border-radius: 999px;
+  border-radius: 12px;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.45;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease, transform 0.2s ease;
   z-index: 60;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-  max-width: 92vw;
+  max-width: min(560px, 90vw);
   text-align: center;
+  white-space: normal;
 }
 
 .toast.show {

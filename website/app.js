@@ -7,12 +7,15 @@
   var state = {
     lang: "zh",
     totalRegistered: 0,
-    maxSeats: 100,
-    remainingTotal: 100,
+    maxSeats: 150,
+    remainingTotal: 150,
     isFull: false,
     openSignupEnabled: false,
     tier1Remaining: 20,
-    tier2Remaining: 80,
+    tier2Limit: 130,
+    tier2Remaining: 130,
+    statsLoaded: false,
+    statsError: false,
     otpCooldown: 0,
     otpTimer: null,
     captchaToken: "",
@@ -28,71 +31,85 @@
       nav_roadmap: "未来规划",
       nav_downloads: "四端下载",
       nav_cta: "抢占内测名额",
-      hero_pill: "首测限量 100 人 · 桌面端 v3.2.2 · 移动端 v4.0 预览 · 2027.01.11 正式开启内测",
+      hero_pill: "首测限量 150 人 · 桌面端 v3.2.2 · Android v4.0 预览 · iOS v3.2+ 轻量版 · 2027.01.11 正式开启内测",
       hero_title: "开源跨端个人 AI 中枢",
-      hero_sub: "内测上线时间已定档 <strong>2027 年 1 月 11 日</strong>，<strong>首测仅限前 100 名（满额即止）</strong>。立即预注册即送 <strong>200 积分（约合 1,000 万 Token）</strong> 与稀缺旗舰模型体验权益；全员尊享 <strong>内测用户称号</strong> 及 <strong>未来正式版 7 折折扣</strong>。",
+      hero_sub: "内测上线时间已定档 <strong>2027 年 1 月 11 日</strong>，<strong>首测仅限前 150 名（满额即止）</strong>。立即预注册即送 <strong>200 积分（约合 1,000 万 Token）</strong> 与稀缺旗舰模型体验权益；全员尊享 <strong>内测用户称号</strong> 及 <strong>未来正式版永久 7 折</strong>。",
       cd_label: "内测正式上线：<strong>2027-01-11 00:00 (UTC+8)</strong>",
       rec_fp_note: "已绑定设备指纹哈希与当前网络，2027 年 1 月 11 日内测上线后可直接登录四端客户端使用。欢迎加入官方 QQ 交流群 678591767 获取最新内测包与更新通知。",
       hero_btn_primary: "立即预注册 · 领 200 积分 →",
-      hero_btn_secondary: "查看三档内测福利",
-      meta_1: "Apache-2.0 客户端全开源",
-      meta_2: "最新 v3.2.2 桌面端 · v4.0 移动端",
+      hero_btn_secondary: "查看分级内测席位",
+      meta_1: "客户端 Apache-2.0 开源 · 云端独立托管",
+      meta_2: "桌面端 v3.2.2 · Android v4.0 预览 · iOS v3.2+ 轻量版",
       meta_qq: "官方 QQ 交流群：678591767（点击复制）",
-      meta_3: "单设备与单 IP 限注 1 个账号",
-      stat_total_label: "首测限量 100 人 · 已预注册",
-      unit_people_cap: "/ 100 位",
+      meta_3: "单设备与单 IP 限注册 1 个账号（IP 经加盐哈希脱敏，不存明文）",
+      meta_github: "GitHub 开源仓库 →",
+      stat_total_label: "首测限量 150 人 · 已预注册",
+      unit_people_cap: "/ 150 位",
       stat_total_note: "满额即止 · 实时锁定",
       stat_t1_label: "第 1–20 名 · 首发席位",
       stat_t1_unit: "/ 20 剩余",
-      stat_t2_label: "第 21–100 名 · 先锋席位",
-      stat_t2_unit: "/ 80 剩余",
+      stat_t1_note: "200 积分 + 全系 8 款模型",
+      stat_t2_label: "第 21–150 名 · 先锋席位",
+      stat_t2_unit: "/ 130 剩余",
+      stat_t2_note: "200 积分 + 6 款主力模型",
       stat_all_label: "全员共享权益",
-      stat_all_val: "7 折 <small>正式版</small>",
+      stat_all_val: "7 折 <small>永久</small>",
       stat_all_note: "专属「内测用户」称号",
-      perks_title: "三档限时预注册福利",
+      perks_title: "分级内测席位",
       perks_desc: "按服务端原子顺序号自动判定名次，积分注册即刻到账，名额先到先得。",
       perks_jump: "去锁定我的名次 ↓",
       t1_badge: "首发限量",
       t2_badge: "早期先锋",
-      t3_badge: "满额候补",
-      t3_headline: "后续放号",
+      t3_badge: "开放注册",
+      t3_headline: "0 积分 · 免费注册",
       unit_credits: "积分",
       t1_eq: "约合 1,000 万 Token 免费额度",
       t2_eq: "约合 1,000 万 Token 免费额度",
-      t3_eq: "首测仅限前 100 名，满额即止",
-      gift_model: "专属赠送模型体验",
-      gift_model_3: "第二批放号通知渠道",
-      t3_model_v: "官方 QQ 群 678591767",
+      t3_eq: "150 席满额后自动开放普通账号注册",
+      gift_model: "专属开放模型范围",
+      t1_model_v: "全系 8 款（独享 GPT-6.3 Astra + Claude Opus 5.6）",
+      t1_l1: "#01–#20 首发专属席位",
+      t1_l2: "独享旗舰 GPT-6.3 Astra 与 Claude Opus 5.6",
+      t1_l3: "完整解锁全系 8 款官方云端模型",
+      t2_model_v: "开放 6 款（Sonnet 5.6 / Carbon / Sol / DeepSeek / Hydrogen / Haiku）",
+      t2_l1: "#21–#150 先锋内测席位",
+      t2_l2: "开放 6 款主力模型（含 Claude Sonnet 5.6 与 Gemini 4 Carbon）",
+      t2_l3: "含 200 积分约 1,000 万 Token 体验额度",
+      gift_model_3: "开放通道与自带 Key",
+      t3_model_v: "BYOK + 3 款基础官方通道",
       perk_badge: "专属「内测用户」身份称号",
-      perk_discount: "未来正式版永久 7 折折扣",
+      perk_discount: "未来正式版永久 7 折",
       perk_priority: "优先体验四端公测新版本",
       perk_sync: "支持桌面端与移动端云同步",
-      t3_l1: "首测 100 席满额后自动关闭注册",
-      t3_l2: "未抢到可加群预约第二批放号",
-      t3_l3: "群内同步发放最新客户端构建包",
+      t3_l1: "支持自带 API Key（BYOK）与本地模型接入",
+      t3_l2: "开放 DeepSeek-V4.1-Flash / Hydrogen / Haiku 通道",
+      t3_l3: "可加官方 QQ 群 678591767 关注后续放号",
       remaining_label: "剩余席位",
-      status_label: "候补状态",
-      status_open: "加群等第二批",
-      full_title: "首测 100 个名额已满",
-      full_desc: "感谢支持！当前首测 100 席已全部锁定，欢迎加入官方 QQ 群 678591767 关注第二批放号通知。",
-      open_full_title: "首轮 100 个赠送席位已满 · 现已开放普通账号注册（支持自带 API Key 与本地模型，同步进入下批内测候补）",
-      open_full_desc: "当前注册的普通账号不含首轮 200 积分与 1–100 号内测席位权益，但可在 2027 年 1 月 11 日起使用自带 API Key / 本地模型登录四端，并优先获得后续批次赠送额度通知。",
-      btn_full: "首测 100 个名额已满",
-      btn_open_submit: "立即注册普通账号（BYOK / 下批候补）",
-      u_tag_1: "全员：内测用户称号",
-      u_tag_2: "全员：未来正式版 7 折",
-      u_rule: "防刷说明：系统校验设备唯一指纹与网络 IP，每台设备与每个 IP 仅限注册 1 个内测账号；实际 Token 消耗以对应模型倍率为准。",
+      status_label: "开放状态",
+      status_open: "150 席满额后自动开启",
+      full_title: "首测 150 个名额已满",
+      full_desc: "感谢支持！当前首测 150 席已全部锁定，欢迎加入官方 QQ 群 678591767 关注第二批放号通知。",
+      open_full_title: "首轮 150 个赠送席位已满 · 现已开放普通账号注册（支持自带 API Key 与本地模型，同步开放 3 款基础官方通道）",
+      open_full_desc: "当前注册的普通账号不含首轮 200 积分与 1–150 号内测席位权益，但可在 2027 年 1 月 11 日起使用自带 API Key / 本地模型及 3 款基础官方通道登录四端。",
+      btn_full: "首测 150 个名额已满",
+      btn_open_submit: "立即注册普通账号（BYOK / 基础通道）",
+      u_tag_1: "内测全员共享：专属「内测用户」称号",
+      u_tag_2: "未来正式版永久 7 折",
+      u_tag_3: "多端云同步与公测新版本优先体验",
+      u_rule: "防刷说明：系统校验设备唯一指纹与加盐哈希 IP（不存明文），单设备与单 IP 限注册 1 个账号；实际 Token 消耗以对应模型倍率为准。",
       reg_title: "立即完成内测预注册",
       reg_desc: "通过邮箱验证码 30 秒完成建号，桌面端与手机端共用同一 JarvisHub 账号与积分余额。",
       lbl_email: "邮箱地址",
-      btn_otp: "获取验证码",
+      btn_otp: "获取邮箱验证码",
       lbl_otp: "6 位邮箱验证码",
       lbl_pwd: "设置密码（至少 8 位）",
       lbl_nick: "昵称（选填）",
-      lbl_captcha: "人机验证",
+      lbl_captcha: "人机算术验证",
+      captcha_loading: "加载中...",
       btn_captcha_refresh: "换一张",
       btn_submit: "立即预注册并领取内测权益",
       btn_submitting: "正在提交注册...",
+      privacy_note: "隐私说明：邮箱仅用于验证码校验与登录，IP 与设备指纹仅存不可逆加盐哈希，绝不存储明文。",
       rec_done: "预注册成功 · 权益已到账",
       rec_badge: "内测用户",
       rec_email_k: "注册邮箱",
@@ -103,11 +120,12 @@
       btn_reset: "返回注册表单",
       guide_title: "内测权益与上手指南",
       g1_t: "注册即刻锁席",
-      g1_p: "按顺序自动锁定前 20 名（200 积分 + GPT-6.3 Astra）或 21–100 名（200 积分 + DeepSeek-V4.1-Flash-1214），名次与积分注册完成即刻到账。",
-      g2_t: "1 月 11 日正式开服",
-      g2_p: "全端（macOS / Windows / Android / iOS）通用同一账号，开服登录即可使用已到账积分，并自动享受未来正式版永久 7 折权益。",
+      g1_p: "按顺序自动锁定前 20 名（200 积分 + 全系 8 款模型）或 21–150 名（200 积分 + 6 款主力模型），名次与积分注册完成即刻到账。",
+      g2_t: "1 月 11 日正式开启内测",
+      g2_p: "全端（macOS / Windows / Android / iOS）通用同一账号，2027 年 1 月 11 日正式开启内测后登录即可使用已到账积分，并自动享受未来正式版永久 7 折权益。",
       g3_t: "官方内测交流群",
       g3_p: "加入官方 QQ 群，第一时间获取四端内测安装包、版本更新日志与开发者直接支持。",
+      qq_pill_text: "QQ 群：678591767",
       feat_title: "最新上线功能",
       feat_desc: "开源客户端 + 轻量云端中枢，兼顾开箱即用与彻底可控的本地执行。",
       ft_all: "全部",
@@ -125,7 +143,7 @@
       f5_t: "Android 原生沙盒基座",
       f5_p: "主 App 保持纯 Apache-2.0 轻量合规，已完成 Android 原生沙盒前台服务、跨进程桥接接口与双架构（Debug/Release）自动化构建流水线。",
       f6_t: "云端额度 & BYOK 双轨中枢",
-      f6_p: "既可开箱即用 JarvisHub 统一账号、跨端云同步与积分池，也可随时切换自带 API Key 或本地模型，全链路 Turnstile 与防刷安全加固。",
+      f6_p: "既可开箱即用 JarvisHub 统一账号、跨端云同步与积分池，也可随时切换自带 API Key 或本地模型，全链路算术验证码与防刷限流安全加固。",
       tl_title: "开发历程与关键时间线",
       tl_desc: "从底层架构奠基、四端发布到内测前夕的每一次真实迭代记录。",
       tl_b_done: "已完成",
@@ -138,121 +156,140 @@
       tl3_t: "v3.1.0 四端正式版发布 & 即搜索引擎立项",
       tl3_p: "JarvisAI v3.1.0 正式覆盖 macOS、Windows、Android、iOS 四端，官网 trumpcard.cn 上线；同步落地本地毫秒级「即搜索」文件索引原型。",
       tl4_t: "v3.2.x / v4.0 预览：Codex 融合、即搜索文件管理与预注册上线",
-      tl4_p: "桌面端深度融合官方 Codex Sidecar 引擎、4 套内置 Skills 与「即搜索 × 文件管理」安全闭环；移动端上线远程控桌面端与 Android 沙盒基座；JarvisHub 生产环境（api.trumpcard.cn）与三档限量内测预注册系统全面就绪。",
+      tl4_p: "桌面端深度融合官方 Codex Sidecar 引擎、4 套内置 Skills 与「即搜索 × 文件管理」安全闭环；移动端上线远程控桌面端与 Android 沙盒基座；JarvisHub 生产环境（api.trumpcard.cn）与分级限量内测预注册系统全面就绪。",
       tl5_t: "JarvisAI 限量内测全端开启",
-      tl5_p: "2027 年 1 月 11 日正式开服。所有预注册用户直接登录四端客户端，即刻启用已到账的 100–200 积分、专属模型体验权益（GPT-6.3 Astra / DeepSeek-V4.1-Flash-1214）与「内测用户」身份标识。",
+      tl5_p: "2027 年 1 月 11 日正式开启内测。所有预注册用户直接登录四端客户端，即刻启用已到账的 200 积分、分级模型体验权益与「内测用户」身份标识。",
       rm_title: "未来将实现的功能",
       rm_desc: "内测开启后持续演进，围绕「随身可编程、越用越懂你、多端无感协同」三大方向推进。",
       rm_s_dev: "开发中",
       rm_s_design: "架构设计中",
       rm_s_plan: "规划中",
       rm1_t: "Android 独立 Mini-Linux 随身编程插件",
-      rm1_p: "推出完全独立的开源隔离插件 APK，内置轻量 Alpine Linux 与 PRoot 沙盒，自动配置国内高速镜像，一键安装 Python / Node.js / Git，无需依赖电脑即可在手机本地跑代码与脚本。",
+      rm1_p: "推出完全独立的 GPLv2 隔离开源插件 APK，内置轻量 Alpine Linux 与 PRoot 沙盒，自动配置国内高速镜像，一键安装 Python / Node.js / Git，无需依赖电脑即可在手机本地跑代码与脚本。",
       rm2_t: "JarvisMind 主动记忆引擎深度融合",
-      rm2_p: "对话结束后后台异步智能提取个人偏好、项目上下文与关键决策，通过四路门控（忽略 / 新增 / 更新 / 强化）自动沉淀跨端长期记忆，支持本地与云端双模式记忆提取。",
+      rm2_p: "对话结束后后台异步智能提取个人偏好、项目上下文与关键决策，通过四路门控（忽略 / 新增 / 更新 / 强化）自动沉淀跨端长期记忆，支持本地与云端双模式协同提取。",
       rm3_t: "跨网安全中继与多节点远程协同",
       rm3_p: "在现有局域网直连基础上升级端到端加密公网中继，出门在外也能用手机安全唤醒并调度家中或办公室的多台电脑，随时查看进度、审批高危操作与接收产物。",
       rm4_t: "开放 Skills 生态与自动化定时工作流",
       rm4_p: "上线社区 Skills 与 MCP 工具商店，支持自然语言创建定时巡检、文档汇总与跨端通知任务；同步面向所有内测用户兑现正式版永久 7 折权益。",
       dl_title: "四端客户端（Apache-2.0 开源）",
       dl_desc: "预注册账号将在 2027 年 1 月 11 日正式内测上线后全端通用。",
+      dl_github: "访问 GitHub 仓库 →",
       dl_mac_p: "最新内测版 · Tauri 2 + Codex + 即搜索",
       dl_win_p: "最新内测版 · x64 安装包 + 文件管理",
       dl_and_p: "主力版本 · 远程控电脑 & 沙盒基座",
+      dl_ios_title: "iOS · v3.2+ 轻量版",
       dl_ios_p: "轻量客户端 · 远程控桌面端与云同步",
       dl_btn: "查看说明",
       qq_title: "加入 JarvisAI 官方 QQ 交流群",
       qq_desc: "第一时间获取 2027 年 1 月 11 日内测安装包、版本更新日志、问题反馈与开发者直接交流。",
-      qq_copy_btn: "复制群号"
+      qq_copy_btn: "复制群号",
+      footer_meta: "客户端 Apache-2.0 开源 · 云端独立托管",
+      footer_qq: "QQ 交流群 678591767"
     },
     en: {
-      nav_perks: "Perks",
+      nav_perks: "Beta Seats",
       nav_register: "Pre-Register",
       nav_features: "Latest",
       nav_timeline: "Timeline",
       nav_roadmap: "Roadmap",
       nav_downloads: "Downloads",
       nav_cta: "Claim Beta Seat",
-      hero_pill: "Limited to 100 Beta Seats · Desktop v3.2.2 · Mobile v4.0 Preview · Launches Jan 11, 2027",
+      hero_pill: "150 Beta Seats · Desktop v3.2.2 · Android v4.0 Preview · iOS v3.2+ Lite · Launches Jan 11, 2027",
       hero_title: "Open-Source Cross-Platform AI Hub",
-      hero_sub: "Beta officially launches on <strong>Jan 11, 2027</strong>, strictly capped at <strong>100 seats for Batch #1</strong>. Pre-register now for <strong>200 credits (~10M tokens)</strong> and exclusive model grants, plus a <strong>Beta Member</strong> badge and <strong>30% off</strong> the official release.",
+      hero_sub: "Closed Beta launches on <strong>Jan 11, 2027</strong>, capped at <strong>150 seats for Batch #1</strong>. Pre-register now for <strong>200 credits (~10M tokens)</strong> and tiered model access, plus a <strong>Beta Member</strong> badge and <strong>permanent 30% off</strong> the official release.",
       cd_label: "Beta Launch: <strong>2027-01-11 00:00 (UTC+8)</strong>",
-      rec_fp_note: "Device fingerprint and network verified. Sign in across all 4 platforms on Jan 11, 2027. Join our official QQ Group 678591767 for beta builds and updates.",
+      rec_fp_note: "Device fingerprint hash and network verified. Sign in across all 4 platforms on Jan 11, 2027. Join our official QQ Group 678591767 for beta builds and updates.",
       hero_btn_primary: "Pre-Register Now · Claim 200 Credits →",
-      hero_btn_secondary: "View 3-Tier Perks",
-      meta_1: "Apache-2.0 Open Client",
-      meta_2: "Latest Desktop v3.2.2 · Mobile v4.0",
+      hero_btn_secondary: "View Tiered Beta Seats",
+      meta_1: "Apache-2.0 Open-Source Client · Managed Cloud",
+      meta_2: "Desktop v3.2.2 · Android v4.0 Preview · iOS v3.2+ Lite",
       meta_qq: "Official QQ Group: 678591767 (Copy)",
-      meta_3: "1 Account per Device & IP",
+      meta_3: "1 Account per Device & IP (Salted IP Hash, No Plaintext)",
+      meta_github: "GitHub Repository →",
       stat_total_label: "Batch #1 Cap · Pre-Registered",
-      unit_people_cap: "/ 100 seats",
-      stat_total_note: "Strictly capped at 100 seats",
+      unit_people_cap: "/ 150 seats",
+      stat_total_note: "Capped at 150 seats",
       stat_t1_label: "Rank #1–20 · Founders",
       stat_t1_unit: "/ 20 left",
-      stat_t2_label: "Rank #21–100 · Pioneers",
-      stat_t2_unit: "/ 80 left",
+      stat_t1_note: "200 Credits + All 8 Models",
+      stat_t2_label: "Rank #21–150 · Pioneers",
+      stat_t2_unit: "/ 130 left",
+      stat_t2_note: "200 Credits + 6 Core Models",
       stat_all_label: "For All Beta Users",
-      stat_all_val: "30% Off <small>Release</small>",
+      stat_all_val: "30% Off <small>Forever</small>",
       stat_all_note: "Exclusive Beta Member Badge",
-      perks_title: "Three-Tier Pre-Registration Perks",
+      perks_title: "Tiered Beta Seats",
       perks_desc: "Assigned automatically by atomic server rank. Credits land immediately upon signup.",
       perks_jump: "Lock My Rank ↓",
       t1_badge: "First 20",
       t2_badge: "Pioneers",
-      t3_badge: "Waitlist",
-      t3_headline: "Next Batch",
+      t3_badge: "Open Access",
+      t3_headline: "0 Credits · Free",
       unit_credits: "Credits",
       t1_eq: "Approx. 10M free tokens",
       t2_eq: "Approx. 10M free tokens",
-      t3_eq: "Batch #1 is capped at 100 seats",
-      gift_model: "Exclusive Model Grant",
-      gift_model_3: "Batch #2 Release Channel",
-      t3_model_v: "Official QQ Group 678591767",
+      t3_eq: "Open registration unlocks automatically after 150 seats",
+      gift_model: "Model Access Scope",
+      t1_model_v: "All 8 Models (Exclusive GPT-6.3 Astra + Claude Opus 5.6)",
+      t1_l1: "Rank #01–#20 Founder Beta Seats",
+      t1_l2: "Exclusive GPT-6.3 Astra & Claude Opus 5.6 access",
+      t1_l3: "Full access to all 8 official cloud models",
+      t2_model_v: "6 Models (Sonnet 5.6 / Carbon / Sol / DeepSeek / Hydrogen / Haiku)",
+      t2_l1: "Rank #21–#150 Pioneer Beta Seats",
+      t2_l2: "Access 6 core models incl. Claude Sonnet 5.6 & Gemini 4 Carbon",
+      t2_l3: "Includes 200 credits (~10M tokens) upon signup",
+      gift_model_3: "Open Channels & BYOK",
+      t3_model_v: "BYOK + 3 Base Official Channels",
       perk_badge: "Exclusive \"Beta Member\" title",
-      perk_discount: "30% off future official release",
+      perk_discount: "Permanent 30% off official release",
       perk_priority: "Early access to 4-platform builds",
       perk_sync: "Desktop & mobile cloud sync",
-      t3_l1: "Signup closes automatically at 100 seats",
-      t3_l2: "Join QQ Group for Batch #2 invites",
-      t3_l3: "Early builds & updates shared in group",
+      t3_l1: "Bring your own API Key (BYOK) or local models",
+      t3_l2: "Access DeepSeek-V4.1-Flash, Hydrogen & Haiku channels",
+      t3_l3: "Join QQ Group 678591767 for future batch updates",
       remaining_label: "Seats Left",
-      status_label: "Waitlist",
-      status_open: "Join Group for Batch #2",
-      full_title: "All 100 Beta Seats Are Taken",
-      full_desc: "Batch #1 (100 seats) is now full. Join our official QQ Group 678591767 for Batch #2 release announcements.",
-      open_full_title: "All 100 Batch #1 bonus seats are taken · Open account signup is now active (BYOK & local models supported, queued for next bonus batch)",
-      open_full_desc: "Open accounts do not include the Batch #1 200 credits or Rank #1–100 perks, but can sign in across all 4 platforms starting Jan 11, 2027 with your own API Key or local models.",
-      btn_full: "All 100 Beta Seats Full",
-      btn_open_submit: "Register Open Account (BYOK / Waitlist)",
-      u_tag_1: "All: Beta Member Title",
-      u_tag_2: "All: 30% Off Official Release",
-      u_rule: "Anti-abuse: Verified via unique device fingerprint and salted IP hash. Strictly 1 account per device & IP.",
+      status_label: "Availability",
+      status_open: "Opens after 150 seats fill",
+      full_title: "All 150 Beta Seats Are Taken",
+      full_desc: "Batch #1 (150 seats) is now full. Join our official QQ Group 678591767 for Batch #2 release announcements.",
+      open_full_title: "All 150 Batch #1 bonus seats are taken · Open account signup is now active (BYOK, local models & 3 base official channels)",
+      open_full_desc: "Open accounts do not include the Batch #1 200 credits or Rank #1–150 perks, but can sign in across all 4 platforms starting Jan 11, 2027 with BYOK, local models, and 3 base channels.",
+      btn_full: "All 150 Beta Seats Full",
+      btn_open_submit: "Register Open Account (BYOK / Base Channels)",
+      u_tag_1: "All Beta Users: Exclusive Beta Member Title",
+      u_tag_2: "Permanent 30% Off Official Release",
+      u_tag_3: "Cross-Device Cloud Sync & Early Builds",
+      u_rule: "Anti-abuse: Verified via unique device fingerprint and salted IP hash (no plaintext stored). Strictly 1 account per device & IP.",
       reg_title: "Complete Pre-Registration",
       reg_desc: "Verify your email in 30 seconds. One JarvisHub account works across desktop and mobile.",
       lbl_email: "Email Address",
-      btn_otp: "Send Code",
+      btn_otp: "Send Email Code",
       lbl_otp: "6-Digit Email Code",
       lbl_pwd: "Password (8+ chars)",
       lbl_nick: "Nickname (Optional)",
-      lbl_captcha: "Verification",
+      lbl_captcha: "Arithmetic Verification",
+      captcha_loading: "Loading...",
       btn_captcha_refresh: "Refresh",
       btn_submit: "Pre-Register & Claim Perks",
       btn_submitting: "Submitting...",
+      privacy_note: "Privacy: Email is used solely for verification and login; IP and device fingerprint are stored only as irreversible salted hashes.",
       rec_done: "Pre-Registration Complete",
       rec_badge: "Beta Member",
       rec_email_k: "Email",
       rec_credits_k: "Credits Granted",
-      rec_model_k: "Exclusive Model",
+      rec_model_k: "Model Access",
       rec_disc_k: "Release Discount",
-      rec_disc_v: "Beta Title · 30% Off",
+      rec_disc_v: "Beta Title · Permanent 30% Off",
       btn_reset: "Back to Form",
       guide_title: "Beta Perks & Quick Start Guide",
       g1_t: "Instant Seat Allocation",
-      g1_p: "Automatically locks Rank #1–20 (200 credits + GPT-6.3 Astra) or Rank #21–100 (200 credits + DeepSeek-V4.1-Flash-1214) upon signup.",
-      g2_t: "Official Launch on Jan 11",
-      g2_p: "One account works across macOS, Windows, Android, and iOS—your credits and permanent 30% official-release discount activate automatically.",
+      g1_p: "Automatically locks Rank #1–20 (200 credits + all 8 models) or Rank #21–150 (200 credits + 6 core models) upon signup.",
+      g2_t: "Beta Launch on Jan 11",
+      g2_p: "One account works across macOS, Windows, Android, and iOS—your credits and permanent 30% official-release discount activate automatically on Jan 11, 2027.",
       g3_t: "Official Beta Community",
       g3_p: "Join our official QQ Group for 4-platform beta installers, release notes, and direct developer updates.",
+      qq_pill_text: "QQ Group: 678591767",
       feat_title: "Latest Features",
       feat_desc: "Open-source client with lightweight cloud hub—instant setup with full local control.",
       ft_all: "All",
@@ -270,7 +307,7 @@
       f5_t: "Android Native Sandbox Foundation",
       f5_p: "Keeps the main app pure Apache-2.0 while adding native foreground service, IPC bridge hooks, and automated dual-APK CI builds.",
       f6_t: "Cloud Credits & BYOK Dual-Track",
-      f6_p: "Start with JarvisHub credits and cross-device sync out of the box, or switch anytime to your own API keys or local models.",
+      f6_p: "Start with JarvisHub credits and cross-device sync out of the box, or switch anytime to BYOK or local models—protected by arithmetic captcha & anti-abuse rate limiting.",
       tl_title: "Development History & Timeline",
       tl_desc: "Every real milestone from initial architecture and 4-platform launch to our Jan 11 Beta.",
       tl_b_done: "Shipped",
@@ -285,7 +322,7 @@
       tl4_t: "v3.2.x / v4.0 Preview: Codex Fusion, File Manager & Pre-Registration",
       tl4_p: "Shipped Codex Sidecar, 4 built-in Skills, Fast Search × File Manager, Mobile Remote Bridge, Android sandbox foundation, and hardened pre-registration on api.trumpcard.cn.",
       tl5_t: "JarvisAI Closed Beta Official Launch",
-      tl5_p: "Going live on Jan 11, 2027. Pre-registered members sign in immediately across all 4 platforms with 100–200 credits and exclusive model grants ready.",
+      tl5_p: "Going live on Jan 11, 2027. Pre-registered members sign in immediately across all 4 platforms with 200 credits and tiered model access ready.",
       rm_title: "Future Roadmap",
       rm_desc: "Post-launch priorities focused on portable coding, proactive memory, and seamless multi-device orchestration.",
       rm_s_dev: "In Progress",
@@ -301,14 +338,18 @@
       rm4_p: "Community Skills & MCP directory, natural-language scheduled automations, and permanent 30% off official release pricing for all Beta Members.",
       dl_title: "4-Platform Clients (Apache-2.0)",
       dl_desc: "Your pre-registered account unlocks all 4 platforms when Beta launches on Jan 11, 2027.",
+      dl_github: "View GitHub Repo →",
       dl_mac_p: "Latest Beta · Tauri 2 + Codex + Fast Search",
       dl_win_p: "Latest Beta · x64 Installer + File Manager",
       dl_and_p: "Primary Build · Remote Bridge & Sandbox Core",
+      dl_ios_title: "iOS · v3.2+ Lite",
       dl_ios_p: "Lightweight Client · Remote PC & Cloud Sync",
       dl_btn: "Release Info",
       qq_title: "Join the Official JarvisAI QQ Group",
       qq_desc: "Get Jan 11 Beta builds, release notes, and direct developer support in our community group.",
-      qq_copy_btn: "Copy Group ID"
+      qq_copy_btn: "Copy Group ID",
+      footer_meta: "Apache-2.0 Open-Source Client · Managed Cloud",
+      footer_qq: "QQ Group 678591767"
     }
   };
 
@@ -415,7 +456,9 @@
   }
 
   function renderSeats() {
-    el("statTotal").textContent = String(state.totalRegistered);
+    var remNote = el("statRemainNote");
+    var t2Limit = state.tier2Limit || 130;
+    if (el("statTotal")) el("statTotal").textContent = String(state.totalRegistered);
     var capEl = el("statTotalCap");
     if (capEl) {
       capEl.textContent = state.lang === "zh"
@@ -423,28 +466,32 @@
         : "/ " + state.maxSeats + " seats";
     }
     if (remNote) {
-      if (state.isFull && state.openSignupEnabled) {
+      if (state.statsError && !state.statsLoaded) {
         remNote.textContent = state.lang === "zh"
-          ? "首测 100 席已满 · 已开放普通/BYOK 注册"
-          : "Batch #1 full · Open / BYOK signup active";
+          ? "实时席位加载中（可正常提交预注册）"
+          : "Live seat count unavailable (registration open)";
+      } else if (state.isFull && state.openSignupEnabled) {
+        remNote.textContent = state.lang === "zh"
+          ? "首测 " + state.maxSeats + " 席已满 · 已开放普通/BYOK 注册"
+          : "Batch #1 (" + state.maxSeats + ") full · Open / BYOK signup active";
       } else if (state.isFull) {
         remNote.textContent = state.lang === "zh"
-          ? "首测 100 席已满 · 加群等第二批"
-          : "Batch #1 full · Join group for Batch #2";
+          ? "首测 " + state.maxSeats + " 席已满 · 加群等第二批"
+          : "Batch #1 (" + state.maxSeats + ") full · Join group for Batch #2";
       } else {
         remNote.textContent = state.lang === "zh"
           ? "剩余 " + state.remainingTotal + " 席 · 满额即止"
           : state.remainingTotal + " seats left · Capped at " + state.maxSeats;
       }
     }
-    el("statTier1").textContent = String(state.tier1Remaining);
-    el("statTier2").textContent = String(state.tier2Remaining);
+    if (el("statTier1")) el("statTier1").textContent = String(state.tier1Remaining);
+    if (el("statTier2")) el("statTier2").textContent = String(state.tier2Remaining);
 
-    el("barTier1Text").textContent = state.tier1Remaining + " / 20";
-    el("barTier1Fill").style.width = ((state.tier1Remaining / 20) * 100) + "%";
+    if (el("barTier1Text")) el("barTier1Text").textContent = state.tier1Remaining + " / 20";
+    if (el("barTier1Fill")) el("barTier1Fill").style.width = ((state.tier1Remaining / 20) * 100) + "%";
 
-    el("barTier2Text").textContent = state.tier2Remaining + " / 80";
-    el("barTier2Fill").style.width = ((state.tier2Remaining / 80) * 100) + "%";
+    if (el("barTier2Text")) el("barTier2Text").textContent = state.tier2Remaining + " / " + t2Limit;
+    if (el("barTier2Fill")) el("barTier2Fill").style.width = ((state.tier2Remaining / t2Limit) * 100) + "%";
     applyFullState();
   }
 
@@ -455,6 +502,8 @@
         return resp.json();
       })
       .then(function (data) {
+        state.statsLoaded = true;
+        state.statsError = false;
         if (typeof data.total_registered === "number") {
           state.totalRegistered = data.total_registered;
         }
@@ -473,13 +522,17 @@
         if (typeof data.tier1_remaining === "number") {
           state.tier1Remaining = data.tier1_remaining;
         }
+        if (typeof data.tier2_limit === "number") {
+          state.tier2Limit = data.tier2_limit;
+        }
         if (typeof data.tier2_remaining === "number") {
           state.tier2Remaining = data.tier2_remaining;
         }
         renderSeats();
       })
       .catch(function () {
-        // Keep current numbers on transient error
+        state.statsError = true;
+        renderSeats();
       });
   }
 
@@ -544,9 +597,21 @@
       }
     });
     el("langToggle").textContent = state.lang === "zh" ? "EN" : "中文";
+    if (el("otpInput")) {
+      el("otpInput").placeholder = state.lang === "zh" ? "输入收到的 6 位数字验证码" : "Enter 6-digit code";
+    }
+    if (el("pwdInput")) {
+      el("pwdInput").placeholder = state.lang === "zh" ? "至少 8 位字符，建议包含字母与数字" : "At least 8 characters";
+    }
+    if (el("nickInput")) {
+      el("nickInput").placeholder = state.lang === "zh" ? "例如：Marcus" : "e.g. Marcus";
+    }
     var captchaInputEl = el("captchaInput");
     if (captchaInputEl) {
       captchaInputEl.placeholder = state.lang === "zh" ? "输入右侧计算结果" : "Enter result";
+    }
+    if (el("sendOtpBtn") && state.otpCooldown <= 0) {
+      el("sendOtpBtn").textContent = dict.btn_otp;
     }
     renderSeats();
   }
@@ -673,7 +738,7 @@
         fetchMathCaptcha();
         showToast(
           state.lang === "zh"
-            ? "验证码已发送至 " + email + "，请填写新图形验证码完成注册"
+            ? "验证码已发送至 " + email + "，请填写新图形验证码完成注册。"
             : "Verification code sent to " + email + ". Enter the refreshed math code to register."
         );
       })
@@ -797,8 +862,8 @@
           fetchPreregisterStats();
           showToast(
             state.lang === "zh"
-              ? "账号注册成功（普通/BYOK 席位）"
-              : "Account registered (Open / BYOK Tier)"
+              ? "账号注册成功（普通 / BYOK 席位）。"
+              : "Account registered (Open / BYOK Tier)."
           );
           return;
         }
@@ -829,8 +894,8 @@
         fetchPreregisterStats();
         showToast(
           state.lang === "zh"
-            ? "预注册成功！你是第 #" + rank + " 位内测用户"
-            : "Success! You are Beta Member #" + rank
+            ? "预注册成功！你是第 #" + rank + " 位内测用户。"
+            : "Success! You are Beta Member #" + rank + "."
         );
       })
       .catch(function () {
@@ -878,8 +943,8 @@
       copyTextWithFallback("678591767").then(function () {
         showToast(
           state.lang === "zh"
-            ? "已复制官方 QQ 交流群号：678591767"
-            : "Copied QQ Group ID: 678591767"
+            ? "已复制官方 QQ 交流群号：678591767。"
+            : "Copied QQ Group ID: 678591767."
         );
       });
     });
@@ -890,8 +955,8 @@
       var p = btn.getAttribute("data-platform");
       showToast(
         state.lang === "zh"
-          ? p + " 客户端将于 2027-01-11 内测正式上线并同步开放最新构建包，请先完成预注册"
-          : p + " builds open on Jan 11, 2027 for Beta launch. Pre-register first."
+          ? p + " 客户端将于 2027-01-11 内测正式上线并同步开放最新构建包，请先完成预注册。"
+          : p + " builds open on Jan 11, 2027 for Beta launch. Please pre-register first."
       );
     });
   });
@@ -934,13 +999,12 @@
         : "T-" + days + "d " + pad(hours) + ":" + pad(mins) + ":" + pad(secs);
   }
 
-  // Init
+  // Init: start countdown immediately on local clock, independent of API calls
   state.deviceFingerprint = computeFingerprint();
-  renderSeats();
-  applyLang();
-  fetchMathCaptcha();
-  fetchPreregisterStats();
   updateCountdown();
   clearInterval(countdownTimer);
   countdownTimer = setInterval(updateCountdown, 1000);
+  applyLang();
+  fetchMathCaptcha();
+  fetchPreregisterStats();
 })();
