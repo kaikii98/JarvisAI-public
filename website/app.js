@@ -88,14 +88,13 @@
       rec_disc_k: "正式版权益",
       rec_disc_v: "内测称号 · 永久 7 折",
       btn_reset: "返回注册表单",
-      rules_title: "防刷与安全机制",
-      r1_t: "单设备 + 单 IP 严格限注 1 个",
-      r1_p: "注册时自动生成浏览器设备指纹并在服务端以加盐哈希记录网络 IP，杜绝批量注册机与多开薅羊毛。",
-      r2_t: "Turnstile 人机验证 + 接码邮箱拦截",
-      r2_p: "集成 Cloudflare Turnstile 服务端验签，自动拦截一次性临时邮箱及 +alias 别名分身。",
-      r3_t: "原子顺序号，名次公开透明",
-      r3_p: "前 20 名与第 21–100 名由数据库唯一序列号原子锁定，注册完成立即显示你的专属编号与权益。",
-      r4_t: "本机设备指纹状态",
+      guide_title: "内测权益与上手指南",
+      g1_t: "注册即刻锁席",
+      g1_p: "按顺序自动锁定前 20 名（200 积分 + GPT-6.3 Astra）或 21–100 名（200 积分 + deepseek4.1flash1210），名次与积分注册完成即刻到账。",
+      g2_t: "1 月 11 日正式开服",
+      g2_p: "全端（macOS / Windows / Android / iOS）通用同一账号，开服登录即可使用已到账积分，并自动享受未来正式版永久 7 折权益。",
+      g3_t: "官方内测交流群",
+      g3_p: "加入官方 QQ 群，第一时间获取四端内测安装包、版本更新日志与开发者直接支持。",
       feat_title: "最新上线功能",
       feat_desc: "开源客户端 + 轻量云端中枢，兼顾开箱即用与彻底可控的本地执行。",
       ft_all: "全部",
@@ -223,14 +222,13 @@
       rec_disc_k: "Release Discount",
       rec_disc_v: "Beta Title · 30% Off",
       btn_reset: "Back to Form",
-      rules_title: "Anti-Bot & Fairness Controls",
-      r1_t: "1 Account per Device & IP",
-      r1_p: "Device fingerprint and salted IP hash are enforced atomically to prevent multi-account farming.",
-      r2_t: "Turnstile + Disposable Email Block",
-      r2_p: "Server-side Turnstile verification blocks bots, disposable email domains, and +alias duplicates.",
-      r3_t: "Atomic Rank Allocation",
-      r3_p: "Ranks #1–20 and #21–100 are locked via unique DB sequence and shown immediately after signup.",
-      r4_t: "Device Fingerprint",
+      guide_title: "Beta Perks & Quick Start Guide",
+      g1_t: "Instant Seat Allocation",
+      g1_p: "Automatically locks Rank #1–20 (200 credits + GPT-6.3 Astra) or Rank #21–100 (200 credits + deepseek4.1flash1210) upon signup.",
+      g2_t: "Official Launch on Jan 11",
+      g2_p: "One account works across macOS, Windows, Android, and iOS—your credits and permanent 30% official-release discount activate automatically.",
+      g3_t: "Official Beta Community",
+      g3_p: "Join our official QQ Group for 4-platform beta installers, release notes, and direct developer updates.",
       feat_title: "Latest Features",
       feat_desc: "Open-source client with lightweight cloud hub—instant setup with full local control.",
       ft_all: "All",
@@ -401,9 +399,11 @@
     }
     slot.classList.remove("is-hidden");
 
-    window.onJarvisTurnstileLoad = function () {
+    function mountWidget() {
       if (!window.turnstile || typeof window.turnstile.render !== "function") return;
-      state.turnstileWidgetId = window.turnstile.render(slot, {
+      if (state.turnstileWidgetId !== null) return;
+      slot.innerHTML = "";
+      state.turnstileWidgetId = window.turnstile.render("#turnstile-slot", {
         sitekey: TURNSTILE_SITE_KEY,
         theme: "dark",
         callback: function (token) {
@@ -416,12 +416,24 @@
           state.turnstileToken = "";
         }
       });
-    };
+    }
+
+    if (window.turnstile && typeof window.turnstile.render === "function") {
+      mountWidget();
+      return;
+    }
 
     var script = document.createElement("script");
-    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onJarvisTurnstileLoad&render=explicit";
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
     script.async = true;
     script.defer = true;
+    script.onload = function () {
+      if (window.turnstile && typeof window.turnstile.ready === "function") {
+        window.turnstile.ready(mountWidget);
+      } else {
+        mountWidget();
+      }
+    };
     document.head.appendChild(script);
   }
 
