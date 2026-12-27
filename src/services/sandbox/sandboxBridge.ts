@@ -118,6 +118,13 @@ interface NativeJarvisSandboxSpec {
 export const MINI_LINUX_PLUGIN_PACKAGE = 'cn.trumpcard.jarvis.minilinux';
 export const MINI_LINUX_RELEASES_URL =
   'https://github.com/marcuslong0618/jarvis-minilinux-plugin/releases';
+/** 可选直链（如后续接入 dl.trumpcard.cn），留空时自动回退到 MINI_LINUX_RELEASES_URL。 */
+export const MINI_LINUX_DIRECT_APK_URL = '';
+
+export function getMiniLinuxDownloadUrl(): string {
+  const direct = MINI_LINUX_DIRECT_APK_URL.trim();
+  return direct.length > 0 ? direct : MINI_LINUX_RELEASES_URL;
+}
 
 function getNativeModule(): NativeJarvisSandboxSpec | null {
   if (Platform.OS !== 'android') {

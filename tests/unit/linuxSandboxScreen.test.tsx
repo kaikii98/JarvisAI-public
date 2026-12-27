@@ -1,7 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SandboxCodingBar } from '@/components/chat/SandboxCodingBar';
-import { LinuxSandboxScreen } from '@/features/sandbox/LinuxSandboxScreen';
+import {
+  LinuxSandboxScreen,
+  parseBootstrapProgress,
+} from '@/features/sandbox/LinuxSandboxScreen';
 import * as sandboxBridge from '@/services/sandbox/sandboxBridge';
 import { useSandboxStore } from '@/stores/sandboxStore';
 
@@ -16,6 +20,10 @@ jest.mock('expo-router', () => ({
 jest.mock('@/services/sandbox/sandboxBridge', () => ({
   MINI_LINUX_PLUGIN_PACKAGE: 'cn.trumpcard.jarvis.minilinux',
   MINI_LINUX_RELEASES_URL: 'https://github.com/marcuslong0618/jarvis-minilinux-plugin/releases',
+  MINI_LINUX_DIRECT_APK_URL: '',
+  getMiniLinuxDownloadUrl: jest.fn(
+    () => 'https://github.com/marcuslong0618/jarvis-minilinux-plugin/releases',
+  ),
   getSandboxStatus: jest.fn(),
   getPluginStatus: jest.fn(),
   bootstrapRuntime: jest.fn(),
@@ -62,7 +70,8 @@ describe('LinuxSandboxScreen & SandboxCodingBar', () => {
     jest.clearAllMocks();
   });
 
-  it('renders ABI, plugin install guide card, env.json runtimes and workspace files', async () => {
+  it('renders beginner-friendly 2-step install guide when plugin is not installed', async () => {
+    const openUrlSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     (sandboxBridge.getSandboxStatus as jest.Mock).mockResolvedValue({
       supported: true,
       platform: 'android',
@@ -73,25 +82,10 @@ describe('LinuxSandboxScreen & SandboxCodingBar', () => {
       pluginInstalled: false,
       pluginVersion: null,
       workspacePath: '/data/user/0/com.jarvisai.app/files/jarvis-sandbox/workspace',
-      envConfig: {
-        schemaVersion: 1,
-        runtimes: {
-          python3: { available: false, version: null },
-          node: { available: false, version: null },
-          git: { available: false, version: null },
-        },
-      },
+      envConfig: { schemaVersion: 1, runtimes: {} },
       foregroundServiceRunning: false,
     });
-    (sandboxBridge.listWorkspaceFiles as jest.Mock).mockResolvedValue([
-      {
-        name: 'demo.py',
-        path: 'demo.py',
-        isDirectory: false,
-        size: 42,
-        modifiedAt: 1000,
-      },
-    ]);
+    (sandboxBridge.listWorkspaceFiles as jest.Mock).mockResolvedValue([]);
 
     await render(
       <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
@@ -100,14 +94,19 @@ describe('LinuxSandboxScreen & SandboxCodingBar', () => {
     );
 
     await waitFor(() => {
-      expect(sandboxBridge.listWorkspaceFiles).toHaveBeenCalled();
-      expect(screen.getByText('arm64-v8a（真机）')).toBeTruthy();
       expect(screen.getByTestId('sandbox-plugin-install-card')).toBeTruthy();
-      expect(screen.getByText('python3')).toBeTruthy();
-      expect(screen.getByText('node')).toBeTruthy();
-      expect(screen.getByText('git')).toBeTruthy();
-      expect(screen.getByText('demo.py')).toBeTruthy();
+      expect(screen.getByText('1. 下载安装约 7 MB 的本地扩展包')).toBeTruthy();
+      expect(screen.getByText('2. 回到这里点一键启用')).toBeTruthy();
+      expect(screen.getByText('我已安装，重新检测')).toBeTruthy();
     });
+
+    fireEvent.press(screen.getByTestId('sandbox-install-guide-button'));
+    await waitFor(() => {
+      expect(openUrlSpy).toHaveBeenCalledWith(
+        'https://github.com/marcuslong0618/jarvis-minilinux-plugin/releases',
+      );
+    });
+    openUrlSpy.mockRestore();
   }, 15_000);
 
   it('renders clean iOS unsupported notice without Android APK install card', async () => {
@@ -121,14 +120,7 @@ describe('LinuxSandboxScreen & SandboxCodingBar', () => {
       pluginInstalled: false,
       pluginVersion: null,
       workspacePath: '/workspace (仅 Android 原生工程可用)',
-      envConfig: {
-        schemaVersion: 1,
-        runtimes: {
-          python3: { available: false, version: null },
-          node: { available: false, version: null },
-          git: { available: false, version: null },
-        },
-      },
+      envConfig: { schemaVersion: 1, runtimes: {} },
       foregroundServiceRunning: false,
     });
     (sandboxBridge.listWorkspaceFiles as jest.Mock).mockResolvedValue([]);
@@ -139,18 +131,46 @@ describe('LinuxSandboxScreen & SandboxCodingBar', () => {
       </SafeAreaProvider>,
     );
 
-    await waitFor(
-      () => {
-        expect(screen.getByText('当前平台')).toBeTruthy();
-        expect(screen.getByText('iOS（仅 Android 支持本地沙盒）')).toBeTruthy();
-        expect(screen.getByTestId('sandbox-non-android-card')).toBeTruthy();
-        expect(screen.queryByTestId('sandbox-plugin-install-card')).toBeNull();
-      },
-      { timeout: 5000 },
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId('sandbox-non-android-card')).toBeTruthy();
+      expect(screen.getByText(/iOS（仅 Android 支持本地沙盒）/)).toBeTruthy();
+      expect(screen.queryByTestId('sandbox-plugin-install-card')).toBeNull();
+    });
   }, 15_000);
 
-  it('renders bootstrap button when plugin is installed but rootfs not initialized', async () => {
+  it('maps [1/3], [2/3], [3/3] bootstrap logs to friendly steps and keeps raw logs collapsed by default', async () => {
+    expect(parseBootstrapProgress('', true)).toEqual({
+      activeStep: 1,
+      percent: 15,
+      label: '准备基础环境',
+    });
+    expect(parseBootstrapProgress('[1/3] extracting rootfs...', true)).toEqual({
+      activeStep: 1,
+      percent: 33,
+      label: '准备基础环境',
+    });
+    expect(parseBootstrapProgress('[1/3] done\n[2/3] mirror...', true)).toEqual({
+      activeStep: 2,
+      percent: 67,
+      label: '连接加速源',
+    });
+    expect(parseBootstrapProgress('[2/3] ok\n[3/3] apk add python3...', true)).toEqual({
+      activeStep: 3,
+      percent: 100,
+      label: '安装 Python / Node / Git',
+    });
+
+    const holder: {
+      eventCallback: ((e: sandboxBridge.JarvisSandboxEvent) => void) | null;
+      resolveBootstrap: ((v: sandboxBridge.BootstrapResult) => void) | null;
+    } = {
+      eventCallback: null,
+      resolveBootstrap: null,
+    };
+    (sandboxBridge.subscribeSandboxEvents as jest.Mock).mockImplementation((cb) => {
+      holder.eventCallback = cb;
+      return () => undefined;
+    });
     (sandboxBridge.getSandboxStatus as jest.Mock).mockResolvedValue({
       supported: true,
       platform: 'android',
@@ -176,6 +196,12 @@ describe('LinuxSandboxScreen & SandboxCodingBar', () => {
       pluginVersion: '0.1.0',
     });
     (sandboxBridge.listWorkspaceFiles as jest.Mock).mockResolvedValue([]);
+    (sandboxBridge.bootstrapRuntime as jest.Mock).mockImplementation(
+      () =>
+        new Promise<sandboxBridge.BootstrapResult>((resolve) => {
+          holder.resolveBootstrap = resolve;
+        }),
+    );
 
     await render(
       <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
@@ -183,16 +209,40 @@ describe('LinuxSandboxScreen & SandboxCodingBar', () => {
       </SafeAreaProvider>,
     );
 
-    await waitFor(
-      () => {
-        expect(screen.getByTestId('sandbox-bootstrap-card')).toBeTruthy();
-        expect(screen.getByTestId('sandbox-bootstrap-button')).toBeTruthy();
-      },
-      { timeout: 5000 },
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId('sandbox-bootstrap-card')).toBeTruthy();
+      expect(screen.getByText('一键启用本地编程环境（约需 1 分钟）')).toBeTruthy();
+      expect(screen.queryByTestId('sandbox-bootstrap-logs-drawer')).toBeNull();
+    });
+
+    fireEvent.press(screen.getByTestId('sandbox-bootstrap-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('sandbox-bootstrap-progress')).toBeTruthy();
+    });
+
+    holder.eventCallback?.({
+      type: 'stdout',
+      requestId: 'req_boot',
+      stream: 'stdout',
+      chunk: '[2/3] configuring mirror\n',
+    });
+    await waitFor(() => {
+      expect(screen.getByText('67%')).toBeTruthy();
+      expect(screen.getByText('连接加速源')).toBeTruthy();
+    });
+
+    fireEvent.press(screen.getByTestId('sandbox-toggle-logs-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('sandbox-bootstrap-logs-drawer')).toBeTruthy();
+    });
+
+    holder.resolveBootstrap?.({ ok: true, exitCode: 0, errorMessage: null });
+    await waitFor(() => {
+      expect(sandboxBridge.bootstrapRuntime).toHaveBeenCalledTimes(1);
+    });
   }, 15_000);
 
-  it('renders READY terminal when plugin rootfs is initialized and executes command', async () => {
+  it('renders ready summary, collapses advanced terminal by default, and executes command when expanded', async () => {
     (sandboxBridge.getSandboxStatus as jest.Mock).mockResolvedValue({
       supported: true,
       platform: 'android',
@@ -234,26 +284,26 @@ describe('LinuxSandboxScreen & SandboxCodingBar', () => {
       </SafeAreaProvider>,
     );
 
-    await waitFor(
-      () => {
-        expect(screen.getByTestId('sandbox-terminal-card')).toBeTruthy();
-        expect(screen.getByText('READY')).toBeTruthy();
-        expect(screen.getByText('Python 3.12.9')).toBeTruthy();
-      },
-      { timeout: 5000 },
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId('sandbox-ready-card')).toBeTruthy();
+      expect(screen.getByText('本地编程环境已就绪')).toBeTruthy();
+      expect(screen.getByText('Python 3.12 · Node 22 · Git 2.47')).toBeTruthy();
+      expect(screen.getByTestId('sandbox-go-chat-button')).toBeTruthy();
+      expect(screen.queryByTestId('sandbox-terminal-card')).toBeNull();
+    });
+
+    fireEvent.press(screen.getByTestId('sandbox-advanced-toggle'));
+    await waitFor(() => {
+      expect(screen.getByTestId('sandbox-terminal-card')).toBeTruthy();
+    });
 
     fireEvent.press(screen.getByTestId('sandbox-exec-button'));
-    await waitFor(
-      () => {
-        expect(sandboxBridge.execCommand).toHaveBeenCalledWith(
-          'python3 -V && node -v && git --version',
-          'default',
-        );
-        expect(screen.getByText('执行')).toBeTruthy();
-      },
-      { timeout: 5000 },
-    );
+    await waitFor(() => {
+      expect(sandboxBridge.execCommand).toHaveBeenCalledWith(
+        'python3 -V && node -v && git --version',
+        'default',
+      );
+    });
   }, 15_000);
 
   it('renders SandboxCodingBar with L2/L3 approval actions and abort button', async () => {

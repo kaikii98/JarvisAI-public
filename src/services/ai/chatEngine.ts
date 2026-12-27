@@ -32,6 +32,8 @@ import {
   NATIVE_SEARCH_TRACE_NAME,
   ToolExecutionError,
   toolLabelFor,
+  type AgentTool,
+  type OpenAIToolDefinition,
   type ToolCallTrace,
 } from '@/types/tools';
 import { isOpenCodeGoPreset } from '@/services/providers/providerCatalog';
@@ -241,6 +243,11 @@ export interface ChatEngineDeps {
    * AGENT-TOOLS-01：可选工具注册表。未注入时即使联网开关打开也不发 tools。
    */
   toolRegistry?: ToolRegistry;
+  /**
+   * 动态上下文工具解析器（例如 Android Mini-Linux 就绪时按需注入 run_local_sandbox）。
+   * 未就绪或非支持平台返回空数组，绝不影响正常聊天。
+   */
+  dynamicToolResolver?: () => Promise<readonly AgentTool[]>;
   /**
    * JB-01：破甲配置读取器。未注入时一律按 `off` 处理，
    * 行为与引入破甲前完全一致；读取失败也回落 off，绝不阻断请求。
@@ -664,11 +671,26 @@ export class RealChatEngine implements ChatEngine {
       autoNativeCandidate;
     // 原生联网被通道以 400 拒绝时，auto 模式只允许静默降级一次。
     let nativeFallbackAvailable = autoNativeCandidate;
-    const toolsEnabled =
+    const webToolsEnabled =
       input.webSearchEnabled === true &&
       searchProvider !== 'dashscope_native' &&
       toolRegistry !== undefined &&
       toolRegistry.list().length > 0;
+    const dynamicTools: readonly AgentTool[] = this.deps.dynamicToolResolver
+      ? await this.deps.dynamicToolResolver().catch(() => [])
+      : [];
+    const dynamicToolMap = new Map<string, AgentTool>(
+      dynamicTools.map((tool) => [tool.name, tool]),
+    );
+    const dynamicOpenAITools: readonly OpenAIToolDefinition[] = dynamicTools.map((tool) => ({
+      type: 'function',
+      function: {
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.parameters,
+      },
+    }));
+    const toolsEnabled = webToolsEnabled || dynamicTools.length > 0;
 
     const activeAttachments = input.attachments ?? [];
     const hasImageAttachments = activeAttachments.some((a) => a.kind === 'image');
@@ -1012,10 +1034,13 @@ export class RealChatEngine implements ChatEngine {
         conversation.push({ role: 'user', content: WRAP_UP_INSTRUCTION });
         wrapUpSent = true;
       }
-      const availableTools =
-        toolsEnabled && !enableSearch && !isFinalRound && toolRegistry !== undefined
+      const baseOpenAITools =
+        webToolsEnabled && !enableSearch && !isFinalRound && toolRegistry !== undefined
           ? toolRegistry.toOpenAITools()
           : [];
+      const availableTools = isFinalRound
+        ? []
+        : [...baseOpenAITools, ...dynamicOpenAITools];
 
       const estimatedInputTokens = estimateConversationTokens(conversation);
       let reservation: Awaited<ReturnType<BudgetGuard['reserve']>>;
@@ -1254,7 +1279,7 @@ export class RealChatEngine implements ChatEngine {
       }
 
       const registry = toolRegistry;
-      if (registry === undefined) {
+      if (registry === undefined && dynamicToolMap.size === 0) {
         answer = roundText;
         break;
       }
@@ -1268,6 +1293,7 @@ export class RealChatEngine implements ChatEngine {
         const outcome = await executeToolCall({
           call,
           registry,
+          dynamicTools: dynamicToolMap,
           parentSignal: input.signal,
           ...(input.onToolEvent === undefined
             ? {}
@@ -1409,6 +1435,14 @@ function summarizeToolArgs(name: string, rawArguments: string): string {
     if (name === 'web_fetch' && typeof parsed.url === 'string') {
       return clampSummary(parsed.url);
     }
+    if (name === 'run_local_sandbox') {
+      if (typeof parsed.summary === 'string' && parsed.summary.trim().length > 0) {
+        return clampSummary(parsed.summary.trim());
+      }
+      if (typeof parsed.command === 'string' && parsed.command.trim().length > 0) {
+        return clampSummary(parsed.command.trim());
+      }
+    }
   } catch {
     // 非法 JSON 由执行阶段报错；摘要回退为原文。
   }
@@ -1446,11 +1480,12 @@ interface ToolRunOutcome {
  */
 async function executeToolCall(params: {
   call: AdapterToolCall;
-  registry: ToolRegistry;
+  registry: ToolRegistry | undefined;
+  dynamicTools?: ReadonlyMap<string, AgentTool>;
   parentSignal: AbortSignal;
   onToolEvent?: (trace: ToolCallTrace) => void;
 }): Promise<ToolRunOutcome> {
-  const { call, registry, parentSignal } = params;
+  const { call, registry, dynamicTools, parentSignal } = params;
   const name = call.function.name;
   const label = toolLabelFor(name);
   const startedAt = Date.now();
@@ -1474,6 +1509,7 @@ async function executeToolCall(params: {
       sources?: readonly { title: string; url: string }[];
       errorMessage?: string | null;
       summary?: string;
+      outputPreview?: string | null;
     } = {},
   ): ToolRunOutcome => {
     const trace: ToolCallTrace = {
@@ -1483,12 +1519,13 @@ async function executeToolCall(params: {
       sources: extra.sources ?? [],
       errorMessage: extra.errorMessage ?? null,
       ...(extra.summary === undefined ? {} : { summary: extra.summary }),
+      ...(extra.outputPreview === undefined ? {} : { outputPreview: extra.outputPreview }),
     };
     params.onToolEvent?.(trace);
     return { trace, content };
   };
 
-  const tool = registry.get(name);
+  const tool = dynamicTools?.get(name) ?? registry?.get(name) ?? null;
   if (tool === null) {
     return finish('error', `工具执行失败：不存在名为「${name}」的工具。`, {
       errorMessage: '未知工具',
@@ -1539,6 +1576,7 @@ async function executeToolCall(params: {
     return finish('success', content, {
       sources: result.sources ?? [],
       ...(result.summary === undefined ? {} : { summary: result.summary }),
+      ...(result.outputPreview === undefined ? {} : { outputPreview: result.outputPreview }),
     });
   } catch (error) {
     if (timedOut) {

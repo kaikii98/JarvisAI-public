@@ -33,6 +33,8 @@ export interface ToolExecutionResult {
   sources?: readonly ToolSourceLink[];
   /** 折叠态一句话摘要，如「5 条来源」。 */
   summary?: string;
+  /** 折叠态展开后展示的简短输出预览（如本地沙盒 stdout/stderr）。 */
+  outputPreview?: string;
 }
 
 /** OpenAI 兼容请求体中的工具定义。 */
@@ -111,6 +113,8 @@ export interface ToolCallTrace {
   errorMessage: string | null;
   /** 完成态折叠摘要，如「5 条来源」「已读取网页」；运行态可为空。 */
   summary?: string;
+  /** 展开后展示的输出预览文本（如本地沙盒命令输出）。 */
+  outputPreview?: string | null;
 }
 
 /** Agent 工具循环硬上限：杜绝死循环烧 Token。 */
@@ -148,6 +152,8 @@ export function toolLabelFor(name: string): string {
       return '读取网页';
     case 'pc_bridge_status':
       return '读取电脑状态';
+    case 'run_local_sandbox':
+      return '本地沙盒';
     case NATIVE_SEARCH_TRACE_NAME:
       return '阿里云原生联网（Beta）';
     default:

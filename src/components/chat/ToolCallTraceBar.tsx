@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -34,12 +35,29 @@ function runningText(trace: ToolCallTrace): string {
   if (trace.name === 'web_fetch') {
     return '正在读取网页…';
   }
+  if (trace.name === 'run_local_sandbox') {
+    return trace.argsSummary.length > 0
+      ? `正在本地运行：${trace.argsSummary}`
+      : '正在本地运行…';
+  }
   return `正在执行 ${trace.label}…`;
 }
 
 function finishedText(trace: ToolCallTrace): string {
   if (trace.name === NATIVE_SEARCH_TRACE_NAME) {
     return trace.summary ?? `已启用${trace.label}`;
+  }
+  if (trace.name === 'run_local_sandbox') {
+    if (trace.status === 'timeout') {
+      return '本地执行超时';
+    }
+    if (trace.status === 'aborted') {
+      return '本地执行已取消';
+    }
+    if (trace.status === 'error') {
+      return '本地执行失败';
+    }
+    return '本地执行完成';
   }
   if (trace.status === 'timeout') {
     return `${trace.label}超时`;
@@ -210,7 +228,11 @@ export function ToolCallTraceBar({
                       { color: theme.colors.textSecondary },
                     ]}
                   >
-                    {trace.name === 'web_search' ? '搜索词：' : '目标：'}
+                    {trace.name === 'web_search'
+                      ? '搜索词：'
+                      : trace.name === 'run_local_sandbox'
+                        ? '运行：'
+                        : '目标：'}
                     {trace.argsSummary}
                   </Text>
                 ) : null}
@@ -228,10 +250,26 @@ export function ToolCallTraceBar({
                   <Text
                     style={[
                       styles.detailLine,
-                      { color: theme.colors.textSecondary },
+                      { color: theme.colors.danger },
                     ]}
                   >
                     {trace.errorMessage}
+                  </Text>
+                ) : null}
+                {trace.outputPreview ? (
+                  <Text
+                    selectable
+                    style={[
+                      styles.outputPreview,
+                      {
+                        backgroundColor: theme.colors.codeBg,
+                        borderColor: theme.colors.cardBorder,
+                        color: theme.colors.text,
+                      },
+                    ]}
+                    testID={`tool-trace-output-${trace.id}`}
+                  >
+                    {trace.outputPreview}
                   </Text>
                 ) : null}
                 {trace.sources.map((source, index) => (
@@ -316,6 +354,15 @@ const styles = StyleSheet.create({
   },
   detailLine: {
     ...typography.caption,
+  },
+  outputPreview: {
+    borderRadius: radii.small,
+    borderWidth: StyleSheet.hairlineWidth,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 2,
+    padding: spacing.sm,
   },
   sourceRow: {
     gap: 1,

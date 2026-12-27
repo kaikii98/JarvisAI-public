@@ -1,4 +1,4 @@
-import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,15 +20,87 @@ import {
   bootstrapRuntime,
   cancelCommand,
   execCommand,
+  getMiniLinuxDownloadUrl,
   getPluginStatus,
-  MINI_LINUX_RELEASES_URL,
   type PluginStatus,
   subscribeSandboxEvents,
 } from '@/services/sandbox/sandboxBridge';
 import { useSandboxStore } from '@/stores/sandboxStore';
 
 const QUICK_COMMANDS = ['python3 -V', 'node -v', 'git --version', 'ls -la'] as const;
+const FRIENDLY_QUICK_TESTS = [
+  { id: 'py', label: '验证 Python', command: 'python3 -V', okPrefix: 'Python 运行正常' },
+  { id: 'node', label: '验证 Node', command: 'node -v', okPrefix: 'Node 运行正常' },
+  { id: 'ls', label: '查看工作区', command: 'ls -la', okPrefix: '工作区目录正常' },
+] as const;
+
+const BOOTSTRAP_STEPS = [
+  { step: 1, label: '准备基础环境' },
+  { step: 2, label: '连接加速源' },
+  { step: 3, label: '安装 Python / Node / Git' },
+] as const;
+
 const TERMINAL_FONT = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
+
+export interface BootstrapProgressState {
+  activeStep: number; // 0 = idle, 1..3 = active step
+  percent: number;
+  label: string;
+}
+
+/**
+ * 解析原生初始化日志中的 `[1/3]` / `[2/3]` / `[3/3]` 标记，映射为小白友好的步骤与进度。
+ */
+export function parseBootstrapProgress(
+  log: string,
+  bootstrapping: boolean,
+): BootstrapProgressState {
+  const matches = [...log.matchAll(/\[([1-3])\/3\]/g)];
+  const lastMatch = matches[matches.length - 1];
+  if (lastMatch) {
+    const stepNum = Number(lastMatch[1]);
+    const matched = BOOTSTRAP_STEPS.find((item) => item.step === stepNum);
+    return {
+      activeStep: stepNum,
+      percent: Math.round((stepNum / 3) * 100),
+      label: matched?.label ?? BOOTSTRAP_STEPS[0].label,
+    };
+  }
+  if (bootstrapping) {
+    return {
+      activeStep: 1,
+      percent: 15,
+      label: BOOTSTRAP_STEPS[0].label,
+    };
+  }
+  return {
+    activeStep: 0,
+    percent: 0,
+    label: '',
+  };
+}
+
+function formatCompactRuntimeSummary(pluginStatus: PluginStatus | null): string {
+  const formatPart = (
+    raw: string | null | undefined,
+    prefix: string,
+    fallback: string,
+  ): string => {
+    if (!raw) return fallback;
+    const match = /(\d+\.\d+(?:\.\d+)?)/.exec(raw);
+    const verStr = match?.[1];
+    if (!verStr) return raw.trim();
+    const parts = verStr.split('.');
+    const shortVer = parts.length >= 2 ? `${parts[0]}.${parts[1]}` : parts[0];
+    return `${prefix} ${prefix === 'Node' ? parts[0] : shortVer}`;
+  };
+
+  return [
+    formatPart(pluginStatus?.pythonVersion, 'Python', 'Python'),
+    formatPart(pluginStatus?.nodeVersion, 'Node', 'Node'),
+    formatPart(pluginStatus?.gitVersion, 'Git', 'Git'),
+  ].join(' · ');
+}
 
 function formatRuntimeValue(
   runtime: { available: boolean; version: string | null } | undefined,
@@ -38,7 +110,7 @@ function formatRuntimeValue(
     return pluginVer;
   }
   if (!runtime || !runtime.available) {
-    return '未就绪（需插件）';
+    return '未就绪（需扩展包）';
   }
   return runtime.version ? `v${runtime.version}` : '已就绪';
 }
@@ -75,6 +147,9 @@ export function LinuxSandboxScreen() {
   const [commandInput, setCommandInput] = useState<string>('python3 -V && node -v && git --version');
   const [bootstrapping, setBootstrapping] = useState<boolean>(false);
   const [runningCmd, setRunningCmd] = useState<boolean>(false);
+  const [showBootstrapLogs, setShowBootstrapLogs] = useState<boolean>(false);
+  const [showAdvancedTerminal, setShowAdvancedTerminal] = useState<boolean>(false);
+  const [quickTestFeedback, setQuickTestFeedback] = useState<string | null>(null);
   const [newFileModalVisible, setNewFileModalVisible] = useState(false);
   const [newFileName, setNewFileName] = useState('hello.py');
   const [newFileContent, setNewFileContent] = useState('print("Hello from JarvisAI /workspace")\n');
@@ -97,19 +172,22 @@ export function LinuxSandboxScreen() {
     });
   }, []);
 
-  const refreshAll = useCallback(async (relPath = currentRelPath) => {
-    const [nextStatus, pStatus] = await Promise.all([
-      refreshStatus(),
-      getPluginStatus().catch(() => null),
-      loadFiles(relPath),
-    ]);
-    if (!isMountedRef.current) return;
-    if (nextStatus.supported && nextStatus.platform === 'android') {
-      setPluginStatus(pStatus);
-    } else {
-      setPluginStatus(null);
-    }
-  }, [currentRelPath, loadFiles, refreshStatus]);
+  const refreshAll = useCallback(
+    async (relPath = currentRelPath) => {
+      const [nextStatus, pStatus] = await Promise.all([
+        refreshStatus(),
+        getPluginStatus().catch(() => null),
+        loadFiles(relPath),
+      ]);
+      if (!isMountedRef.current) return;
+      if (nextStatus.supported && nextStatus.platform === 'android') {
+        setPluginStatus(pStatus);
+      } else {
+        setPluginStatus(null);
+      }
+    },
+    [currentRelPath, loadFiles, refreshStatus],
+  );
 
   useEffect(() => {
     void refreshAll('');
@@ -137,54 +215,72 @@ export function LinuxSandboxScreen() {
     void refreshAll();
   };
 
-  const handleOpenReleases = async () => {
+  const handleOpenDownload = async () => {
+    const url = getMiniLinuxDownloadUrl();
     try {
-      await Linking.openURL(MINI_LINUX_RELEASES_URL);
+      await Linking.openURL(url);
     } catch (err) {
-      Alert.alert(
-        '无法打开链接',
-        err instanceof Error ? err.message : MINI_LINUX_RELEASES_URL,
-      );
+      Alert.alert('无法打开链接', err instanceof Error ? err.message : url);
     }
   };
 
   const handleBootstrap = async () => {
     if (bootstrapping || runningCmd) return;
     setBootstrapping(true);
-    appendLog('\n$ bootstrapRuntime (Alpine 3.21 + Python / Node / Git)\n');
+    setTerminalLog('');
+    appendLog('$ bootstrapRuntime\n');
     try {
       const res = await bootstrapRuntime();
       if (!res.ok) {
-        Alert.alert('初始化失败', res.errorMessage ?? `退出码 ${res.exitCode}`);
+        Alert.alert('启用失败', res.errorMessage ?? `退出码 ${res.exitCode}`);
       }
       await refreshAll();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '初始化失败';
+      const msg = err instanceof Error ? err.message : '启用失败';
       appendLog(`[error] ${msg}\n`);
-      Alert.alert('初始化失败', msg);
+      Alert.alert('启用失败', msg);
     } finally {
-      setBootstrapping(false);
+      if (isMountedRef.current) {
+        setBootstrapping(false);
+      }
     }
   };
 
-  const handleRunCommand = async (rawCmd?: string) => {
+  const handleRunCommand = async (rawCmd?: string, friendlyLabel?: string) => {
     const cmd = (rawCmd ?? commandInput).trim();
     if (!cmd || runningCmd || bootstrapping) return;
     setRunningCmd(true);
+    if (friendlyLabel) {
+      setQuickTestFeedback(`正在${friendlyLabel}…`);
+    }
     appendLog(`\n$ ${cmd}\n`);
     try {
       const res = await execCommand(cmd, 'default');
       if (res.status !== 'ok' && res.stderr && !terminalLog.endsWith(res.stderr)) {
-        // Fallback output if event stream missed final error
         if (res.exitCode !== 0 && res.stderr) {
           appendLog(`${res.stderr}\n`);
+        }
+      }
+      if (friendlyLabel && isMountedRef.current) {
+        if (res.exitCode === 0) {
+          const firstLine = (res.stdout || '').trim().split('\n')[0] ?? '';
+          setQuickTestFeedback(
+            firstLine ? `✓ ${friendlyLabel}：${firstLine}` : `✓ ${friendlyLabel}完成`,
+          );
+        } else {
+          setQuickTestFeedback(`! ${friendlyLabel}失败（退出码 ${res.exitCode}）`);
         }
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '命令执行失败';
       appendLog(`[error] ${msg}\n`);
+      if (friendlyLabel && isMountedRef.current) {
+        setQuickTestFeedback(`! ${msg}`);
+      }
     } finally {
-      setRunningCmd(false);
+      if (isMountedRef.current) {
+        setRunningCmd(false);
+      }
     }
   };
 
@@ -222,74 +318,35 @@ export function LinuxSandboxScreen() {
   const runtimes = status?.envConfig?.runtimes;
   const isAndroidSupported = status ? status.supported && status.platform === 'android' : false;
   const pluginInstalled = Boolean(pluginStatus?.installed ?? status?.pluginInstalled);
-  const pluginBound = Boolean(pluginStatus?.bound ?? status?.pluginBound);
   const isRootfsReady = Boolean(pluginStatus?.rootfsReady ?? status?.rootfsReady);
   const nonAndroidPlatformLabel =
     status?.platform === 'ios'
       ? 'iOS（仅 Android 支持本地沙盒）'
       : `${status?.platform ?? '未知'}（仅 Android 支持本地沙盒）`;
 
-  return (
-    <Screen onBack={() => router.back()} scroll title="Linux 沙盒">
-      <GroupedSection title="设备与架构">
-        <Row
-          icon={{ name: 'cpu', tone: 'blue' }}
-          title={status && !isAndroidSupported ? '当前平台' : '设备主 ABI'}
-          value={
-            status
-              ? isAndroidSupported
-                ? formatArchLabel(status.primaryAbi, status.isEmulatorAbi)
-                : nonAndroidPlatformLabel
-              : '检测中…'
-          }
-        />
-        <Row
-          icon={{ name: 'terminal', tone: 'purple' }}
-          title="沙盒引擎状态"
-          value={
-            status
-              ? isAndroidSupported
-                ? pluginInstalled
-                  ? isRootfsReady
-                    ? `READY${pluginStatus?.pluginVersion ?? status.pluginVersion ? ` · v${pluginStatus?.pluginVersion ?? status.pluginVersion}` : ''}`
-                    : pluginBound
-                      ? '已连接插件（待初始化 rootfs）'
-                      : '已安装插件（连接中）'
-                  : '仅工作区就绪（插件未安装）'
-                : '仅 Android 支持'
-              : '检测中…'
-          }
-        />
-        <Row
-          icon={{ name: 'bolt.fill', tone: 'green' }}
-          onPress={
-            isAndroidSupported
-              ? () => {
-                  if (status?.foregroundServiceRunning) {
-                    void stopForegroundTask();
-                  } else {
-                    void startForegroundTask('JarvisAI 随身编程沙盒运行中');
-                  }
-                }
-              : undefined
-          }
-          title="后台常驻执行服务"
-          value={
-            status
-              ? isAndroidSupported
-                ? status.foregroundServiceRunning
-                  ? '运行中（点击停止）'
-                  : '未启动（点击测试）'
-                : '仅 Android 支持'
-              : '检测中…'
-          }
-        />
-      </GroupedSection>
+  const progressState = useMemo(
+    () => parseBootstrapProgress(terminalLog, bootstrapping),
+    [terminalLog, bootstrapping],
+  );
+  const showProgressBar = bootstrapping || progressState.activeStep > 0;
 
+  return (
+    <Screen onBack={() => router.back()} scroll title="本地编程环境">
+      {/* 加载中占位 */}
+      {!status ? (
+        <View style={styles.loadingWrap} testID="sandbox-loading-state">
+          <ActivityIndicator color={theme.colors.text} />
+          <Text style={[styles.loadingHint, { color: theme.colors.textSecondary }]}>
+            正在检测本地环境…
+          </Text>
+        </View>
+      ) : null}
+
+      {/* iOS / 非 Android 友好提示 */}
       {status && !isAndroidSupported ? (
         <View
           style={[
-            styles.guideCard,
+            styles.card,
             {
               backgroundColor: theme.colors.card,
               borderColor: theme.colors.cardBorder,
@@ -297,13 +354,13 @@ export function LinuxSandboxScreen() {
           ]}
           testID="sandbox-non-android-card"
         >
-          <Text style={[styles.guideTitle, { color: theme.colors.text }]}>
-            本地 Mini-Linux 沙盒仅支持 Android
+          <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
+            本地编程环境仅支持 Android
           </Text>
-          <Text style={[styles.guideDesc, { color: theme.colors.textSecondary }]}>
-            本地 Mini-Linux 沙盒目前仅支持 Android，iOS 请使用远程桌面桥接。
+          <Text style={[styles.cardDesc, { color: theme.colors.textSecondary }]}>
+            当前设备为 {nonAndroidPlatformLabel}。iOS 端可通过远程桌面桥接连接你的电脑执行代码。
           </Text>
-          <View style={styles.guideActions}>
+          <View style={styles.cardActions}>
             <Button
               onPress={() => router.push('/pc-bridge')}
               testID="sandbox-connect-desktop-btn"
@@ -313,10 +370,11 @@ export function LinuxSandboxScreen() {
         </View>
       ) : null}
 
+      {/* 状态 1：未安装扩展包 */}
       {status && isAndroidSupported && !pluginInstalled ? (
         <View
           style={[
-            styles.guideCard,
+            styles.card,
             {
               backgroundColor: theme.colors.card,
               borderColor: theme.colors.cardBorder,
@@ -324,33 +382,51 @@ export function LinuxSandboxScreen() {
           ]}
           testID="sandbox-plugin-install-card"
         >
-          <Text style={[styles.guideTitle, { color: theme.colors.text }]}>
-            Mini-Linux 插件尚未安装
+          <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
+            安装本地扩展包即可在手机跑代码
           </Text>
-          <Text style={[styles.guideDesc, { color: theme.colors.textSecondary }]}>
-            主程序保持纯 Apache-2.0 协议。若需在手机本地运行 Python / Node / Git 与 Shell 命令，请安装独立开源插件 APK（包名：
-            {status.pluginPackage}，架构：{status.primaryAbi}）。
+          <Text style={[styles.cardDesc, { color: theme.colors.textSecondary }]}>
+            无需复杂配置，只需简单 2 步即可让 AI 在本地帮你运行 Python、Node 与 Git：
           </Text>
-          <View style={styles.guideActions}>
+
+          <View
+            style={[
+              styles.stepsBox,
+              {
+                backgroundColor: theme.colors.bgSecondary,
+                borderColor: theme.colors.cardBorder,
+              },
+            ]}
+          >
+            <Text style={[styles.stepLine, { color: theme.colors.text }]}>
+              1. 下载安装约 7 MB 的本地扩展包
+            </Text>
+            <Text style={[styles.stepLine, { color: theme.colors.text }]}>
+              2. 回到这里点一键启用
+            </Text>
+          </View>
+
+          <View style={styles.cardActions}>
             <Button
-              onPress={() => void handleOpenReleases()}
+              onPress={() => void handleOpenDownload()}
               testID="sandbox-install-guide-button"
-              title="前往下载插件 APK"
+              title="前往下载扩展包"
             />
             <Button
               onPress={handleRefresh}
               testID="sandbox-recheck-button"
-              title="重新检测"
+              title="我已安装，重新检测"
               variant="secondary"
             />
           </View>
         </View>
       ) : null}
 
+      {/* 状态 2：已安装扩展包，待初始化 / 初始化中 */}
       {status && isAndroidSupported && pluginInstalled && !isRootfsReady ? (
         <View
           style={[
-            styles.guideCard,
+            styles.card,
             {
               backgroundColor: theme.colors.card,
               borderColor: theme.colors.cardBorder,
@@ -358,267 +434,462 @@ export function LinuxSandboxScreen() {
           ]}
           testID="sandbox-bootstrap-card"
         >
-          <Text style={[styles.guideTitle, { color: theme.colors.text }]}>
-            插件已就绪，需要初始化 Alpine Mini-Linux
+          <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
+            扩展包已安装，准备就绪
           </Text>
-          <Text style={[styles.guideDesc, { color: theme.colors.textSecondary }]}>
-            首次初始化将解压 Alpine 3.21 rootfs 并通过高可用镜像安装 Python 3.12 / Node 22 / Git。
+          <Text style={[styles.cardDesc, { color: theme.colors.textSecondary }]}>
+            点击下方按钮自动完成环境配置，完成后即可直接在对话里让 AI 帮你写代码并本地运行。
           </Text>
-          <View style={styles.guideActions}>
+
+          <View style={styles.cardActions}>
             <Button
               disabled={bootstrapping}
               onPress={() => void handleBootstrap()}
               testID="sandbox-bootstrap-button"
               title={
                 bootstrapping
-                  ? '正在初始化…'
-                  : '一键初始化 Mini-Linux（Python 3.12 / Node 22 / Git）'
+                  ? '正在启用本地编程环境…'
+                  : '一键启用本地编程环境（约需 1 分钟）'
               }
             />
           </View>
-          <ScrollView
-            onContentSizeChange={() => logScrollRef.current?.scrollToEnd({ animated: true })}
-            ref={logScrollRef}
-            style={[
-              styles.terminalBox,
-              {
-                backgroundColor: theme.colors.codeBg,
-                borderColor: theme.colors.cardBorder,
-              },
-            ]}
-          >
-            <Text selectable style={[styles.terminalText, { color: theme.colors.text }]}>
-              {terminalLog || '等待初始化输出…'}
-            </Text>
-          </ScrollView>
-        </View>
-      ) : null}
 
-      {status && isAndroidSupported && pluginInstalled && isRootfsReady ? (
-        <View
-          style={[
-            styles.guideCard,
-            {
-              backgroundColor: theme.colors.card,
-              borderColor: theme.colors.cardBorder,
-            },
-          ]}
-          testID="sandbox-terminal-card"
-        >
-          <View style={styles.terminalHeaderRow}>
-            <View style={[styles.readyPill, { backgroundColor: theme.colors.primaryFill }]}>
-              <Text style={[styles.readyPillText, { color: theme.colors.primaryFillText }]}>
-                READY
-              </Text>
-            </View>
-            <Text numberOfLines={1} style={[styles.terminalVersions, { color: theme.colors.textSecondary }]}>
-              {[
-                pluginStatus?.pythonVersion ?? 'Python',
-                pluginStatus?.nodeVersion ?? 'Node',
-                pluginStatus?.gitVersion ?? 'Git',
-              ].join(' · ')}
-            </Text>
-          </View>
-
-          <ScrollView
-            onContentSizeChange={() => logScrollRef.current?.scrollToEnd({ animated: true })}
-            ref={logScrollRef}
-            style={[
-              styles.terminalBox,
-              {
-                backgroundColor: theme.colors.codeBg,
-                borderColor: theme.colors.cardBorder,
-              },
-            ]}
-          >
-            <Text selectable style={[styles.terminalText, { color: theme.colors.text }]}>
-              {terminalLog || 'Mini-Linux 终端已就绪，输入命令或点击下方快捷胶囊执行。'}
-            </Text>
-          </ScrollView>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.quickChipsRow}
-          >
-            {QUICK_COMMANDS.map((cmd) => (
-              <Pressable
-                key={cmd}
-                onPress={() => {
-                  setCommandInput(cmd);
-                  void handleRunCommand(cmd);
-                }}
-                style={[
-                  styles.quickChip,
-                  {
-                    borderColor: theme.colors.cardBorder,
-                    backgroundColor: theme.colors.bg,
-                  },
-                ]}
-              >
-                <Text style={[styles.quickChipText, { color: theme.colors.text }]}>{cmd}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-
-          <TextInput
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!runningCmd}
-            onChangeText={setCommandInput}
-            placeholder="输入 Shell 命令，例如 python3 -V"
-            placeholderTextColor={theme.colors.textTertiary}
-            style={[
-              styles.input,
-              styles.monoInput,
-              {
-                color: theme.colors.text,
-                borderColor: theme.colors.cardBorder,
-                backgroundColor: theme.colors.codeBg,
-              },
-            ]}
-            testID="sandbox-command-input"
-            value={commandInput}
-          />
-
-          <View style={styles.guideActions}>
-            <Button
-              disabled={runningCmd || !commandInput.trim()}
-              onPress={() => void handleRunCommand()}
-              testID="sandbox-exec-button"
-              title={runningCmd ? '执行中…' : '执行'}
-            />
-            {runningCmd ? (
-              <Button
-                onPress={() => void handleCancelCommand()}
-                testID="sandbox-cancel-button"
-                title="停止"
-                variant="secondary"
-              />
-            ) : null}
-            <Button
-              onPress={() => setTerminalLog('')}
-              testID="sandbox-clear-button"
-              title="清屏"
-              variant="secondary"
-            />
-          </View>
-        </View>
-      ) : null}
-
-      <GroupedSection title="持久化环境配置（env.json）">
-        <Row
-          icon={{ name: 'chevron.left.forwardslash.chevron.right', tone: 'blue' }}
-          title="python3"
-          value={formatRuntimeValue(runtimes?.python3, pluginStatus?.pythonVersion)}
-        />
-        <Row
-          icon={{ name: 'cube', tone: 'green' }}
-          title="node"
-          value={formatRuntimeValue(runtimes?.node, pluginStatus?.nodeVersion)}
-        />
-        <Row
-          icon={{ name: 'arrow.triangle.branch', tone: 'orange' }}
-          title="git"
-          value={formatRuntimeValue(runtimes?.git, pluginStatus?.gitVersion)}
-        />
-      </GroupedSection>
-
-      <View style={styles.workspaceHeader}>
-        <View style={styles.workspaceTitleWrap}>
-          <Text style={[styles.workspaceTitle, { color: theme.colors.text }]}>
-            /workspace{currentRelPath ? `/${currentRelPath}` : ''}
-          </Text>
-          <Text
-            numberOfLines={1}
-            style={[styles.workspacePath, { color: theme.colors.textSecondary }]}
-          >
-            {status?.workspacePath ?? '私有持久化目录'}
-          </Text>
-        </View>
-        <View style={styles.workspaceBtns}>
-          {currentRelPath ? (
-            <Pressable
-              onPress={handleGoParent}
+          {showProgressBar ? (
+            <View
               style={[
-                styles.smallBtn,
+                styles.progressCard,
                 {
+                  backgroundColor: theme.colors.bgSecondary,
                   borderColor: theme.colors.cardBorder,
-                  backgroundColor: theme.colors.card,
                 },
               ]}
+              testID="sandbox-bootstrap-progress"
             >
-              <Text style={[styles.smallBtnText, { color: theme.colors.text }]}>上级</Text>
-            </Pressable>
+              <View style={styles.progressHeader}>
+                <Text style={[styles.progressCurrentLabel, { color: theme.colors.text }]}>
+                  {progressState.label}
+                </Text>
+                <Text style={[styles.progressPercent, { color: theme.colors.textSecondary }]}>
+                  {progressState.percent}%
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.progressTrack,
+                  { backgroundColor: theme.colors.controlBg },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      backgroundColor: theme.colors.primaryFill,
+                      width: `${progressState.percent}%`,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={styles.progressStepsRow}>
+                {BOOTSTRAP_STEPS.map((item) => {
+                  const done = progressState.activeStep > item.step;
+                  const active = progressState.activeStep === item.step;
+                  return (
+                    <Text
+                      key={item.step}
+                      style={[
+                        styles.progressStepItem,
+                        {
+                          color:
+                            done || active ? theme.colors.text : theme.colors.textTertiary,
+                          fontWeight: active ? '600' : '400',
+                        },
+                      ]}
+                    >
+                      {done ? '✓ ' : active ? '● ' : '○ '}
+                      {item.label}
+                    </Text>
+                  );
+                })}
+              </View>
+            </View>
           ) : null}
+
           <Pressable
-            onPress={() => setNewFileModalVisible(true)}
-            style={[
-              styles.smallBtn,
-              {
-                borderColor: theme.colors.cardBorder,
-                backgroundColor: theme.colors.primaryFill,
-              },
-            ]}
-            testID="sandbox-new-file-button"
+            onPress={() => setShowBootstrapLogs((prev) => !prev)}
+            style={styles.collapseRow}
+            testID="sandbox-toggle-logs-button"
           >
-            <Text style={[styles.smallBtnText, { color: theme.colors.primaryFillText }]}>
-              新建文件
+            <Text style={[styles.collapseText, { color: theme.colors.textSecondary }]}>
+              {showBootstrapLogs ? '收起详细日志 ⌃' : '查看详细日志 ⌄'}
             </Text>
           </Pressable>
-          <Pressable
-            onPress={handleRefresh}
+
+          {showBootstrapLogs ? (
+            <ScrollView
+              onContentSizeChange={() => logScrollRef.current?.scrollToEnd({ animated: true })}
+              ref={logScrollRef}
+              style={[
+                styles.terminalBox,
+                {
+                  backgroundColor: theme.colors.codeBg,
+                  borderColor: theme.colors.cardBorder,
+                },
+              ]}
+              testID="sandbox-bootstrap-logs-drawer"
+            >
+              <Text selectable style={[styles.terminalText, { color: theme.colors.text }]}>
+                {terminalLog || '等待输出…'}
+              </Text>
+            </ScrollView>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* 状态 3：就绪状态（小白主视图 + 折叠高级终端） */}
+      {status && isAndroidSupported && pluginInstalled && isRootfsReady ? (
+        <>
+          <View
             style={[
-              styles.smallBtn,
+              styles.card,
               {
-                borderColor: theme.colors.cardBorder,
                 backgroundColor: theme.colors.card,
+                borderColor: theme.colors.cardBorder,
               },
             ]}
+            testID="sandbox-ready-card"
           >
-            <Text style={[styles.smallBtnText, { color: theme.colors.text }]}>刷新</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      {loading ? (
-        <View style={styles.loadingWrap}>
-          <ActivityIndicator color={theme.colors.text} />
-        </View>
-      ) : null}
-
-      {error ? (
-        <Text style={[styles.errorText, { color: theme.colors.danger }]}>{error}</Text>
-      ) : null}
-
-      <GroupedSection>
-        {files.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>
-              /workspace 当前为空。点击右上角「新建文件」或在对话中开启「随身编程沙盒」让 Agent 写入代码。
+            <View style={styles.readyHeaderRow}>
+              <View style={[styles.readyDot, { backgroundColor: theme.colors.primaryFill }]} />
+              <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
+                本地编程环境已就绪
+              </Text>
+            </View>
+            <Text style={[styles.readySummaryText, { color: theme.colors.textSecondary }]}>
+              {formatCompactRuntimeSummary(pluginStatus)}
             </Text>
+            <Text style={[styles.cardDesc, { color: theme.colors.textSecondary }]}>
+              现在可以直接在聊天里用自然语言让 AI 写代码、做计算或本地运行脚本。
+            </Text>
+
+            <View style={styles.cardActions}>
+              <Button
+                onPress={() => router.navigate('/')}
+                testID="sandbox-go-chat-button"
+                title="去聊天里直接用"
+              />
+            </View>
+
+            <View style={styles.quickTestSection}>
+              <Text style={[styles.quickTestLabel, { color: theme.colors.textTertiary }]}>
+                快捷自检
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.quickChipsRow}
+              >
+                {FRIENDLY_QUICK_TESTS.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    disabled={runningCmd}
+                    onPress={() => void handleRunCommand(item.command, item.label)}
+                    style={[
+                      styles.quickChip,
+                      {
+                        borderColor: theme.colors.cardBorder,
+                        backgroundColor: theme.colors.bgSecondary,
+                      },
+                    ]}
+                    testID={`sandbox-quick-test-${item.id}`}
+                  >
+                    <Text style={[styles.quickChipText, { color: theme.colors.text }]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              {quickTestFeedback ? (
+                <Text
+                  style={[styles.quickTestFeedback, { color: theme.colors.textSecondary }]}
+                  testID="sandbox-quick-test-feedback"
+                >
+                  {quickTestFeedback}
+                </Text>
+              ) : null}
+            </View>
           </View>
-        ) : (
-          files.map((entry) => (
-            <Row
-              key={entry.path}
-              icon={{
-                name: entry.isDirectory ? 'folder' : 'doc.text',
-                tone: 'blue',
-              }}
-              onPress={() => {
-                if (entry.isDirectory) {
-                  void loadFiles(entry.path);
-                } else {
-                  void openFile(entry.path);
-                }
-              }}
-              title={entry.name}
-              value={entry.isDirectory ? '目录' : `${entry.size} B`}
-            />
-          ))
-        )}
-      </GroupedSection>
+
+          {/* 折叠：高级终端（开发者模式） */}
+          <Pressable
+            onPress={() => setShowAdvancedTerminal((prev) => !prev)}
+            style={[
+              styles.advancedToggleCard,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.cardBorder,
+              },
+            ]}
+            testID="sandbox-advanced-toggle"
+          >
+            <Text style={[styles.advancedToggleTitle, { color: theme.colors.text }]}>
+              高级终端（开发者模式）
+            </Text>
+            <Text style={[styles.collapseText, { color: theme.colors.textSecondary }]}>
+              {showAdvancedTerminal ? '收起 ⌃' : '展开 ⌄'}
+            </Text>
+          </Pressable>
+
+          {showAdvancedTerminal ? (
+            <>
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: theme.colors.card,
+                    borderColor: theme.colors.cardBorder,
+                  },
+                ]}
+                testID="sandbox-terminal-card"
+              >
+                <View style={styles.terminalHeaderRow}>
+                  <View style={[styles.readyPill, { backgroundColor: theme.colors.primaryFill }]}>
+                    <Text style={[styles.readyPillText, { color: theme.colors.primaryFillText }]}>
+                      READY
+                    </Text>
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.terminalVersions, { color: theme.colors.textSecondary }]}
+                  >
+                    {[
+                      pluginStatus?.pythonVersion ?? 'Python',
+                      pluginStatus?.nodeVersion ?? 'Node',
+                      pluginStatus?.gitVersion ?? 'Git',
+                    ].join(' · ')}
+                  </Text>
+                </View>
+
+                <ScrollView
+                  onContentSizeChange={() => logScrollRef.current?.scrollToEnd({ animated: true })}
+                  ref={logScrollRef}
+                  style={[
+                    styles.terminalBox,
+                    {
+                      backgroundColor: theme.colors.codeBg,
+                      borderColor: theme.colors.cardBorder,
+                    },
+                  ]}
+                >
+                  <Text selectable style={[styles.terminalText, { color: theme.colors.text }]}>
+                    {terminalLog || 'Mini-Linux 终端已就绪，输入命令或点击下方快捷胶囊执行。'}
+                  </Text>
+                </ScrollView>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.quickChipsRow}
+                >
+                  {QUICK_COMMANDS.map((cmd) => (
+                    <Pressable
+                      key={cmd}
+                      onPress={() => {
+                        setCommandInput(cmd);
+                        void handleRunCommand(cmd);
+                      }}
+                      style={[
+                        styles.quickChip,
+                        {
+                          borderColor: theme.colors.cardBorder,
+                          backgroundColor: theme.colors.bg,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.monoChipText, { color: theme.colors.text }]}>
+                        {cmd}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+
+                <TextInput
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!runningCmd}
+                  onChangeText={setCommandInput}
+                  placeholder="输入 Shell 命令，例如 python3 -V"
+                  placeholderTextColor={theme.colors.textTertiary}
+                  style={[
+                    styles.input,
+                    styles.monoInput,
+                    {
+                      color: theme.colors.text,
+                      borderColor: theme.colors.cardBorder,
+                      backgroundColor: theme.colors.codeBg,
+                    },
+                  ]}
+                  testID="sandbox-command-input"
+                  value={commandInput}
+                />
+
+                <View style={styles.cardActions}>
+                  <Button
+                    disabled={runningCmd || !commandInput.trim()}
+                    onPress={() => void handleRunCommand()}
+                    testID="sandbox-exec-button"
+                    title={runningCmd ? '执行中…' : '执行'}
+                  />
+                  {runningCmd ? (
+                    <Button
+                      onPress={() => void handleCancelCommand()}
+                      testID="sandbox-cancel-button"
+                      title="停止"
+                      variant="secondary"
+                    />
+                  ) : null}
+                  <Button
+                    onPress={() => setTerminalLog('')}
+                    testID="sandbox-clear-button"
+                    title="清屏"
+                    variant="secondary"
+                  />
+                </View>
+              </View>
+
+              <GroupedSection title="设备与持久化环境（开发者详情）">
+                <Row
+                  icon={{ name: 'cpu', tone: 'blue' }}
+                  title="设备主 ABI"
+                  value={formatArchLabel(status.primaryAbi, status.isEmulatorAbi)}
+                />
+                <Row
+                  icon={{ name: 'bolt.fill', tone: 'green' }}
+                  onPress={() => {
+                    if (status.foregroundServiceRunning) {
+                      void stopForegroundTask();
+                    } else {
+                      void startForegroundTask('JarvisAI 随身编程沙盒运行中');
+                    }
+                  }}
+                  title="后台常驻执行服务"
+                  value={status.foregroundServiceRunning ? '运行中（点击停止）' : '未启动（点击测试）'}
+                />
+                <Row
+                  icon={{ name: 'chevron.left.forwardslash.chevron.right', tone: 'blue' }}
+                  title="python3"
+                  value={formatRuntimeValue(runtimes?.python3, pluginStatus?.pythonVersion)}
+                />
+                <Row
+                  icon={{ name: 'cube', tone: 'green' }}
+                  title="node"
+                  value={formatRuntimeValue(runtimes?.node, pluginStatus?.nodeVersion)}
+                />
+                <Row
+                  icon={{ name: 'arrow.triangle.branch', tone: 'orange' }}
+                  title="git"
+                  value={formatRuntimeValue(runtimes?.git, pluginStatus?.gitVersion)}
+                />
+              </GroupedSection>
+
+              <View style={styles.workspaceHeader}>
+                <View style={styles.workspaceTitleWrap}>
+                  <Text style={[styles.workspaceTitle, { color: theme.colors.text }]}>
+                    /workspace{currentRelPath ? `/${currentRelPath}` : ''}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.workspacePath, { color: theme.colors.textSecondary }]}
+                  >
+                    {status.workspacePath}
+                  </Text>
+                </View>
+                <View style={styles.workspaceBtns}>
+                  {currentRelPath ? (
+                    <Pressable
+                      onPress={handleGoParent}
+                      style={[
+                        styles.smallBtn,
+                        {
+                          borderColor: theme.colors.cardBorder,
+                          backgroundColor: theme.colors.card,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.smallBtnText, { color: theme.colors.text }]}>上级</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    onPress={() => setNewFileModalVisible(true)}
+                    style={[
+                      styles.smallBtn,
+                      {
+                        borderColor: theme.colors.cardBorder,
+                        backgroundColor: theme.colors.primaryFill,
+                      },
+                    ]}
+                    testID="sandbox-new-file-button"
+                  >
+                    <Text style={[styles.smallBtnText, { color: theme.colors.primaryFillText }]}>
+                      新建文件
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleRefresh}
+                    style={[
+                      styles.smallBtn,
+                      {
+                        borderColor: theme.colors.cardBorder,
+                        backgroundColor: theme.colors.card,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.smallBtnText, { color: theme.colors.text }]}>刷新</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {loading ? (
+                <View style={styles.loadingWrap}>
+                  <ActivityIndicator color={theme.colors.text} />
+                </View>
+              ) : null}
+
+              {error ? (
+                <Text style={[styles.errorText, { color: theme.colors.danger }]}>{error}</Text>
+              ) : null}
+
+              <GroupedSection>
+                {files.length === 0 ? (
+                  <View style={styles.emptyBox}>
+                    <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>
+                      /workspace 当前为空。点击「新建文件」或在对话中让 AI 写入脚本。
+                    </Text>
+                  </View>
+                ) : (
+                  files.map((entry) => (
+                    <Row
+                      key={entry.path}
+                      icon={{
+                        name: entry.isDirectory ? 'folder' : 'doc.text',
+                        tone: 'blue',
+                      }}
+                      onPress={() => {
+                        if (entry.isDirectory) {
+                          void loadFiles(entry.path);
+                        } else {
+                          void openFile(entry.path);
+                        }
+                      }}
+                      title={entry.name}
+                      value={entry.isDirectory ? '目录' : `${entry.size} B`}
+                    />
+                  ))
+                )}
+              </GroupedSection>
+            </>
+          ) : null}
+        </>
+      ) : null}
 
       <Modal
         animationType="slide"
@@ -704,7 +975,7 @@ export function LinuxSandboxScreen() {
               ]}
               value={newFileContent}
             />
-            <View style={styles.guideActions}>
+            <View style={styles.cardActions}>
               <Button onPress={() => void handleCreateSampleFile()} title="写入工作区" />
               <Button
                 onPress={() => setNewFileModalVisible(false)}
@@ -720,26 +991,118 @@ export function LinuxSandboxScreen() {
 }
 
 const styles = StyleSheet.create({
-  guideCard: {
+  card: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radii.card,
     padding: spacing.lg,
     marginBottom: spacing.lg,
     gap: spacing.sm,
   },
-  guideTitle: {
+  cardTitle: {
     ...typography.body,
     fontWeight: '600',
   },
-  guideDesc: {
+  cardDesc: {
     ...typography.footnote,
     lineHeight: 20,
   },
-  guideActions: {
+  cardActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
     marginTop: spacing.xs,
+  },
+  stepsBox: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.small,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  stepLine: {
+    ...typography.subheadline,
+    fontWeight: '500',
+  },
+  progressCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.small,
+    padding: spacing.md,
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  progressHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  progressCurrentLabel: {
+    ...typography.footnote,
+    fontWeight: '600',
+  },
+  progressPercent: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  progressStepsRow: {
+    gap: 4,
+  },
+  progressStepItem: {
+    ...typography.caption,
+  },
+  collapseRow: {
+    paddingVertical: spacing.xs,
+    alignSelf: 'flex-start',
+  },
+  collapseText: {
+    ...typography.footnote,
+    fontWeight: '500',
+  },
+  readyHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  readyDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 999,
+  },
+  readySummaryText: {
+    ...typography.footnote,
+    fontWeight: '500',
+  },
+  quickTestSection: {
+    marginTop: spacing.xs,
+    gap: spacing.xs,
+  },
+  quickTestLabel: {
+    ...typography.caption,
+  },
+  quickTestFeedback: {
+    ...typography.caption,
+    marginTop: 2,
+  },
+  advancedToggleCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.card,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    marginBottom: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  advancedToggleTitle: {
+    ...typography.subheadline,
+    fontWeight: '600',
   },
   terminalHeaderRow: {
     flexDirection: 'row',
@@ -765,8 +1128,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radii.small,
     padding: spacing.md,
-    minHeight: 160,
-    maxHeight: 240,
+    minHeight: 140,
+    maxHeight: 220,
   },
   terminalText: {
     fontFamily: TERMINAL_FONT,
@@ -782,9 +1145,13 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 999,
     paddingHorizontal: spacing.md,
-    paddingVertical: 5,
+    paddingVertical: 6,
   },
   quickChipText: {
+    ...typography.footnote,
+    fontWeight: '500',
+  },
+  monoChipText: {
     fontFamily: TERMINAL_FONT,
     fontSize: 12,
   },
@@ -825,8 +1192,12 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   loadingWrap: {
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.xl,
     alignItems: 'center',
+    gap: spacing.sm,
+  },
+  loadingHint: {
+    ...typography.footnote,
   },
   errorText: {
     ...typography.footnote,

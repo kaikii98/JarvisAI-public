@@ -50,6 +50,7 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
       { initializeUnifiedMemory },
       { createDefaultJaiToolRegistry },
       { RemoteAgentClient },
+      { resolveLocalSandboxTools },
     ] = await Promise.all([
       import('@/services/repositories/providerRepositoryProvider'),
       import('@/services/repositories/personaRepositoryProvider'),
@@ -65,6 +66,7 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
       import('@/services/memory/memoryRuntime'),
       import('@/services/jai/toolRegistry'),
       import('@/services/bridge/remoteAgentClient'),
+      import('@/services/sandbox/sandboxTools'),
     ]);
 
     const [providerRepo, personaRepo, keyStore, budget, streamFetch] =
@@ -295,6 +297,8 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
       // AGENT-TOOLS-01：默认工具集；只有联网开关开启时才会下发 tools。
       // 复用 expo/fetch（支持真正的 3xx 与 ReadableStream），测试环境自动回退全局 fetch。
       toolRegistry: legacyToolRegistry,
+      // Android Mini-Linux 就绪时动态注入 run_local_sandbox；iOS 或未就绪时返回空数组。
+      dynamicToolResolver: () => resolveLocalSandboxTools(),
     });
     return engine;
   })();
