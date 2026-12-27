@@ -437,7 +437,8 @@ def test_workspace_diff_endpoint_whitelist_and_git(client, auth, tmp_path: Path)
 def test_proxy_filters_non_function_tools_and_logs_upstream_errors(client) -> None:
     import httpx
 
-    # Non-function Responses tools (web_search, custom, local_shell) must be dropped.
+    # Unsupported Responses-only built-ins (web_search, custom) are dropped,
+    # while local_shell and function tools are converted.
     converted = convert_responses_to_chat_request(
         {
             "model": "deepseek-flash",
@@ -450,8 +451,8 @@ def test_proxy_filters_non_function_tools_and_logs_upstream_errors(client) -> No
             ],
         }
     )
-    assert len(converted["tools"]) == 1
-    assert converted["tools"][0]["function"]["name"] == "read_doc"
+    assert len(converted["tools"]) == 2
+    assert [t["function"]["name"] for t in converted["tools"]] == ["local_shell", "read_doc"]
 
     # Upstream 502/400 error details must be surfaced in response.failed.
     def failing_handler(_req: httpx.Request) -> httpx.Response:
@@ -650,3 +651,82 @@ for line in sys.stdin:
     assert len(errors) == 1
     assert errors[0]["code"] == "codex_turn_error"
     assert "thr_recreated_fail" in errors[0]["message"]
+
+
+def test_responses_proxy_converts_local_shell_tools_and_roundtrip(client) -> None:
+    import httpx
+
+    # 1. local_shell / shell tools must be converted to function tools, and local_shell_call/output roundtripped
+    chat_req = convert_responses_to_chat_request(
+        {
+            "model": "gpt-6.2-sol",
+            "input": [
+                {"role": "user", "content": "list files"},
+                {
+                    "type": "local_shell_call",
+                    "call_id": "call_ls_1",
+                    "action": {"type": "exec", "command": ["bash", "-lc", "ls -la"]},
+                },
+                {
+                    "type": "local_shell_call_output",
+                    "call_id": "call_ls_1",
+                    "output": "file1.txt\n",
+                },
+            ],
+            "tools": [{"type": "local_shell"}],
+        }
+    )
+    assert chat_req["tools"][0]["type"] == "function"
+    assert chat_req["tools"][0]["function"]["name"] == "local_shell"
+    assert chat_req["messages"][1]["role"] == "assistant"
+    assert chat_req["messages"][1]["tool_calls"][0]["function"]["name"] == "local_shell"
+    assert chat_req["messages"][2]["role"] == "tool"
+    assert chat_req["messages"][2]["tool_call_id"] == "call_ls_1"
+
+    # 2. Upstream tool_call for local_shell must emit local_shell_call output item in Responses SSE
+    sse_body = (
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_sh_1","function":{"name":"local_shell","arguments":"{\\"command\\":[\\"bash\\",\\"-lc\\",\\"pwd\\"]}"}}]}}]}\n\n'
+        "data: [DONE]\n\n"
+    ).encode("utf-8")
+
+    desktop = client.app.state.desktop
+
+    async def _collect() -> str:
+        chunks: List[bytes] = []
+        async for chunk in proxy_responses_stream(
+            desktop,
+            {"model": "gpt-6.2-sol", "input": "pwd", "tools": [{"type": "local_shell"}], "stream": True},
+            transport=httpx.MockTransport(
+                lambda _req: httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse_body)
+            ),
+        ):
+            chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8")
+
+    out = asyncio.run(_collect())
+    assert '"type": "local_shell_call"' in out
+    assert '"command": ["bash", "-lc", "pwd"]' in out
+    assert "event: response.completed" in out
+
+
+def test_responses_proxy_empty_exception_includes_type_name(client) -> None:
+    import httpx
+
+    desktop = client.app.state.desktop
+
+    def _raise_empty_timeout(_req: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("")
+
+    async def _collect() -> str:
+        chunks: List[bytes] = []
+        async for chunk in proxy_responses_stream(
+            desktop,
+            {"model": "gpt-6.2-sol", "input": "hi", "stream": True},
+            transport=httpx.MockTransport(_raise_empty_timeout),
+        ):
+            chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8")
+
+    out = asyncio.run(_collect())
+    assert "event: response.failed" in out
+    assert "ReadTimeout" in out

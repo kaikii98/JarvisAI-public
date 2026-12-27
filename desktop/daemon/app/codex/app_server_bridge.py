@@ -580,13 +580,14 @@ class CodexAppServerBridge:
                 },
             )
         except Exception as exc:
-            LOGGER.warning("codex app-server run %s failed: %s", run_id, redact_text(str(exc)))
+            err_detail = redact_text(str(exc)).strip() or type(exc).__name__
+            LOGGER.warning("codex app-server run %s failed: %s", run_id, err_detail)
             yield (
                 "error",
                 {
                     "run_id": run_id,
                     "code": "codex_bridge_error",
-                    "message": redact_text(str(exc)) or "Codex 引擎执行失败",
+                    "message": err_detail or "Codex 引擎执行失败",
                 },
             )
         finally:

@@ -254,9 +254,25 @@ def convert_responses_to_chat_request(
                 )
                 continue
 
+            if itype in ("local_shell_call", "shell_call"):
+                call_id = str(item.get("call_id") or item.get("id") or f"call_{uuid.uuid4().hex[:12]}")
+                action = item.get("action") if isinstance(item.get("action"), dict) else {}
+                tool_name = "local_shell" if itype == "local_shell_call" else "shell"
+                pending_tool_calls.append(
+                    {
+                        "id": call_id,
+                        "type": "function",
+                        "function": {
+                            "name": tool_name,
+                            "arguments": json.dumps(action, ensure_ascii=False),
+                        },
+                    }
+                )
+                continue
+
             flush_tool_calls()
 
-            if itype == "function_call_output":
+            if itype in ("function_call_output", "local_shell_call_output", "shell_call_output"):
                 out_val = item.get("output")
                 out_str = out_val if isinstance(out_val, str) else json.dumps(out_val, ensure_ascii=False)
                 messages.append(
@@ -295,12 +311,45 @@ def convert_responses_to_chat_request(
     raw_tools = payload.get("tools")
     if isinstance(raw_tools, list) and raw_tools:
         chat_tools: List[Dict[str, Any]] = []
+        raw_tool_types: List[str] = []
         for t in raw_tools:
             if not isinstance(t, dict):
                 continue
-            # Only convert standard function tools; filter out Responses-specific
-            # built-ins (web_search, custom, local_shell, namespace, etc.)
-            if t.get("type") != "function":
+            ttype = str(t.get("type") or "")
+            raw_tool_types.append(ttype or "unknown")
+            if ttype in ("local_shell", "shell"):
+                chat_tools.append(
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": ttype,
+                            "description": "Execute a shell command in the local workspace.",
+                            "parameters": {
+                                "type": "object",
+                                "properties": {
+                                    "command": {
+                                        "type": "array",
+                                        "items": {"type": "string"},
+                                        "description": "Command and arguments to execute, e.g. [\"bash\", \"-lc\", \"ls -la\"].",
+                                    },
+                                    "working_directory": {
+                                        "type": "string",
+                                        "description": "Optional working directory.",
+                                    },
+                                    "timeout_ms": {
+                                        "type": "integer",
+                                        "description": "Optional timeout in milliseconds.",
+                                    },
+                                },
+                                "required": ["command"],
+                            },
+                        },
+                    }
+                )
+                continue
+            # Only convert standard function tools; filter out other Responses-specific
+            # built-ins (web_search, custom, namespace, etc.)
+            if ttype != "function":
                 continue
             if isinstance(t.get("function"), dict):
                 fn_src = t["function"]
@@ -327,6 +376,11 @@ def convert_responses_to_chat_request(
                 chat_tools.append({"type": "function", "function": fn_def})
         if chat_tools:
             chat_req["tools"] = chat_tools
+        LOGGER.debug(
+            "responses-proxy converted tools: raw_types=%s chat_count=%d",
+            raw_tool_types,
+            len(chat_tools),
+        )
 
     if "tools" in chat_req and payload.get("tool_choice") is not None:
         chat_req["tool_choice"] = payload["tool_choice"]
@@ -343,6 +397,7 @@ async def stream_chat_chunks_as_responses_sse(
     chunks: AsyncIterator[Dict[str, Any]],
     *,
     model: str,
+    shell_tool_types: Optional[Dict[str, str]] = None,
 ) -> AsyncIterator[bytes]:
     """Translate an async stream of Chat Completions chunks into Responses API SSE bytes."""
     resp_id = f"resp_{uuid.uuid4().hex[:16]}"
@@ -524,11 +579,45 @@ async def stream_chat_chunks_as_responses_sse(
             yield fr
 
     full_reasoning = "".join(reasoning_parts)
+    shell_map = shell_tool_types or {}
     for idx in sorted(tool_states.keys()):
         st = tool_states[idx]
         if full_reasoning:
             _cache_reasoning(st["call_id"], full_reasoning)
         full_args = "".join(st["args"]) or "{}"
+        mapped_shell_type = shell_map.get(st["name"])
+        if mapped_shell_type in ("local_shell", "shell"):
+            try:
+                parsed_args = json.loads(full_args)
+                if not isinstance(parsed_args, dict):
+                    parsed_args = {}
+            except Exception:
+                parsed_args = {}
+            cmd = parsed_args.get("command")
+            if isinstance(cmd, str):
+                cmd_list = ["bash", "-lc", cmd]
+            elif isinstance(cmd, list):
+                cmd_list = [str(x) for x in cmd]
+            else:
+                cmd_list = []
+            action: Dict[str, Any] = {"type": "exec", "command": cmd_list}
+            if parsed_args.get("working_directory"):
+                action["working_directory"] = str(parsed_args["working_directory"])
+            if parsed_args.get("timeout_ms") is not None:
+                action["timeout_ms"] = int(parsed_args["timeout_ms"])
+            shell_item = {
+                "id": st["item_id"],
+                "type": f"{mapped_shell_type}_call",
+                "status": "completed",
+                "call_id": st["call_id"],
+                "action": action,
+            }
+            completed_outputs.append(shell_item)
+            yield _sse_frame(
+                "response.output_item.done",
+                {"output_index": st["output_index"], "item": shell_item},
+            )
+            continue
         yield _sse_frame(
             "response.function_call_arguments.done",
             {"item_id": st["item_id"], "output_index": st["output_index"], "arguments": full_args},
@@ -633,6 +722,12 @@ async def proxy_responses_stream(
         override_model=target["model"],
         endpoint=target["endpoint"],
     )
+    shell_tool_types: Dict[str, str] = {}
+    if isinstance(payload.get("tools"), list):
+        for t in payload["tools"]:
+            if isinstance(t, dict) and t.get("type") in ("local_shell", "shell"):
+                tt = str(t["type"])
+                shell_tool_types[tt] = tt
     chat_req["stream"] = True
     is_cloud = target.get("is_cloud") == "1"
     current_key = target["api_key"]
@@ -649,7 +744,11 @@ async def proxy_responses_stream(
                 transport=transport,
             )
             try:
-                async for frame in stream_chat_chunks_as_responses_sse(chunks, model=target["model"]):
+                async for frame in stream_chat_chunks_as_responses_sse(
+                    chunks,
+                    model=target["model"],
+                    shell_tool_types=shell_tool_types,
+                ):
                     yield frame
                 return
             except _UpstreamUnauthorizedError:
@@ -666,7 +765,8 @@ async def proxy_responses_stream(
                             continue
                 raise
     except Exception as exc:
-        err_msg = redact_text(str(exc)) or "上游代理请求失败"
+        raw_err = redact_text(str(exc)).strip()
+        err_msg = f"{type(exc).__name__}: {raw_err}" if raw_err else f"{type(exc).__name__}: 上游代理请求失败"
         LOGGER.warning("responses-proxy upstream failure (%s): %s", target["endpoint"], err_msg)
         yield _sse_frame(
             "response.failed",
