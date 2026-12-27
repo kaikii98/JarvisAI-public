@@ -69,5 +69,61 @@
       "allowed_hosts": ["example.com"],
       "allow_localhost": false
     }
+  },
+  {
+    "id": "downloads-organizer",
+    "name": "下载目录智能整理",
+    "version": "1.0.0",
+    "kind": "skill",
+    "builtin": true,
+    "description": "扫描下载目录并生成 Dry-Run 分类移动计划，经 L2 审批批量移动并支持一键撤销。",
+    "permission": "L2",
+    "permissions": ["L2", "batch-move", "dry-run"],
+    "author": "JarvisAI",
+    "source": "builtin",
+    "default_prompt": "请使用 $downloads-organizer 扫描我的下载目录，先输出 Dry-Run 分类移动计划并等待我确认后再执行批量移动。",
+    "config": { "entry": "SKILL.md" }
+  },
+  {
+    "id": "weekly-report-digest",
+    "name": "工作纪要与周报提炼",
+    "version": "1.0.0",
+    "kind": "skill",
+    "builtin": true,
+    "description": "L0 只读读取 Markdown / 文本纪要，自动提炼本周周报与待办清单。",
+    "permission": "L0",
+    "permissions": ["L0", "read-only"],
+    "author": "JarvisAI",
+    "source": "builtin",
+    "default_prompt": "请使用 $weekly-report-digest 读取工作区中的 Markdown/文本纪要文件，输出结构化周报与待办清单。",
+    "config": { "entry": "SKILL.md" }
+  },
+  {
+    "id": "git-diff-security-audit",
+    "name": "Git 改动安全自检",
+    "version": "1.0.0",
+    "kind": "skill",
+    "builtin": true,
+    "description": "L0 只读检查 git diff，排查密钥泄露、高危命令与常见安全缺陷。",
+    "permission": "L0",
+    "permissions": ["L0", "read-only"],
+    "author": "JarvisAI",
+    "source": "builtin",
+    "default_prompt": "请使用 $git-diff-security-audit 对当前工作区的 git diff 进行安全自检，重点排查密钥泄露、高危命令与逻辑缺陷。",
+    "config": { "entry": "SKILL.md" }
+  },
+  {
+    "id": "table-log-summary",
+    "name": "表格 / 日志快速摘要",
+    "version": "1.0.0",
+    "kind": "skill",
+    "builtin": true,
+    "description": "L0 只读读取 CSV / JSON / 日志，输出异常统计与核心指标摘要。",
+    "permission": "L0",
+    "permissions": ["L0", "read-only"],
+    "author": "JarvisAI",
+    "source": "builtin",
+    "default_prompt": "请使用 $table-log-summary 读取目标 CSV / JSON / 日志文件，输出结构化异常统计与核心指标摘要。",
+    "config": { "entry": "SKILL.md" }
   }
 ]

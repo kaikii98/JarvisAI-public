@@ -164,6 +164,13 @@ export function LinuxSandboxScreen() {
           <Text style={[styles.guideDesc, { color: theme.colors.textSecondary }]}>
             本地 Mini-Linux 沙盒目前仅支持 Android（arm64-v8a / x86_64）；iOS 端可正常使用云端对话或连接桌面端执行任务。
           </Text>
+          <View style={styles.guideActions}>
+            <Button
+              onPress={() => router.push('/pc-bridge')}
+              testID="sandbox-connect-desktop-btn"
+              title="前往配置 / 连接桌面端"
+            />
+          </View>
         </View>
       ) : null}
 

@@ -99,6 +99,127 @@ def search_files(
     )
 
 
+@router.post("/search")
+def search_files_post(
+    request: Request,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    body = payload or {}
+    if not isinstance(body, dict):
+        raise BadRequest("invalid_request", "请求体必须是 JSON 对象")
+    q = str(body.get("q") if body.get("q") is not None else (body.get("query") or ""))
+    kind = str(body.get("kind") or "all")
+    limit = int(body.get("limit") or 30)
+    source = str(body.get("source") or "")
+    dedupe = bool(body.get("dedupe", True))
+    cluster_versions = bool(body.get("cluster_versions", True))
+    return _desktop(request).media_files.search_files(
+        query=q,
+        kind=kind,
+        limit=limit,
+        source=source,
+        dedupe=dedupe,
+        cluster_versions=cluster_versions,
+    )
+
+
+@router.post("/preview")
+def preview_file_post(
+    request: Request,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    body = payload or {}
+    if not isinstance(body, dict):
+        raise BadRequest("invalid_request", "请求体必须是 JSON 对象")
+    return _desktop(request).file_manager.preview(str(body.get("path") or ""))
+
+
+@router.post("/reveal")
+def reveal_file_post(
+    request: Request,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    body = payload or {}
+    if not isinstance(body, dict):
+        raise BadRequest("invalid_request", "请求体必须是 JSON 对象")
+    return _desktop(request).file_manager.reveal(str(body.get("path") or ""))
+
+
+@router.post("/rename")
+def rename_file_post(
+    request: Request,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    body = payload or {}
+    if not isinstance(body, dict):
+        raise BadRequest("invalid_request", "请求体必须是 JSON 对象")
+    return _desktop(request).file_manager.rename(
+        str(body.get("path") or ""),
+        str(body.get("new_name") or ""),
+    )
+
+
+@router.post("/batch-move/plan")
+def batch_move_plan(
+    request: Request,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    body = payload or {}
+    if not isinstance(body, dict):
+        raise BadRequest("invalid_request", "请求体必须是 JSON 对象")
+    paths = body.get("paths")
+    if not isinstance(paths, list):
+        raise BadRequest("invalid_request", "paths 必须是数组")
+    return _desktop(request).file_manager.plan_batch_move(
+        [str(p) for p in paths],
+        str(body.get("target_dir") or ""),
+    )
+
+
+@router.post("/batch-move/apply")
+def batch_move_apply(
+    request: Request,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    body = payload or {}
+    if not isinstance(body, dict):
+        raise BadRequest("invalid_request", "请求体必须是 JSON 对象")
+    return _desktop(request).file_manager.apply_batch_move(
+        str(body.get("plan_id") or ""),
+        confirmed=bool(body.get("confirmed", True)),
+    )
+
+
+@router.post("/batch-move/undo")
+def batch_move_undo(
+    request: Request,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    body = payload or {}
+    if not isinstance(body, dict):
+        raise BadRequest("invalid_request", "请求体必须是 JSON 对象")
+    return _desktop(request).file_manager.undo_batch_move(
+        str(body.get("undo_token") or ""),
+    )
+
+
+@router.post("/trash")
+def trash_files_post(
+    request: Request,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    body = payload or {}
+    if not isinstance(body, dict):
+        raise BadRequest("invalid_request", "请求体必须是 JSON 对象")
+    paths = body.get("paths")
+    if not isinstance(paths, list):
+        raise BadRequest("invalid_request", "paths 必须是数组")
+    return _desktop(request).file_manager.trash(
+        [str(p) for p in paths],
+        confirmed=body.get("confirmed") is True,
+    )
+
+
 @router.get("/roots")
 def list_search_roots(request: Request) -> Dict[str, Any]:
     return _desktop(request).media_files.list_fast_roots()

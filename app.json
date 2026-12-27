@@ -83,7 +83,8 @@
       ],
       "expo-audio",
       "expo-video",
-      "expo-sharing"
+      "expo-sharing",
+      "./plugins/withJarvisSandbox"
     ],
     "experiments": {
       "typedRoutes": true

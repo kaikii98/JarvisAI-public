@@ -136,6 +136,19 @@ def list_skills(
     return app.skills.build_metadata_prompt(workspace=ws)
 
 
+@router.post("/plugins/skills/{slug}/toggle")
+def toggle_builtin_skill(
+    request: Request,
+    slug: str,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    app = _desktop(request)
+    body = payload or {}
+    enabled = body.get("enabled") if isinstance(body, dict) and "enabled" in body else None
+    skill = app.skills.toggle_builtin(slug, enabled=bool(enabled) if enabled is not None else None)
+    return {"skill": skill}
+
+
 @router.get("/plugins/agents-md")
 def get_agents_md(
     request: Request,

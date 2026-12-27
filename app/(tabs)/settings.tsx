@@ -19,6 +19,7 @@ import { JAILBREAK_LEVEL_LABELS } from '@/types/jailbreak';
 import { useJailbreakStore } from '@/stores/jailbreakStore';
 import { spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
+import { canUserAccessAdmin } from '@/services/auth/authClient';
 import { useAuthStore } from '@/stores/authStore';
 import { useChatStore } from '@/stores/chatStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -175,11 +176,13 @@ export default function SettingsScreen() {
           onPress={() => router.push('/account')}
           title="账户与安全"
         />
-        <Row
-          icon={{ name: 'checkmark.seal.fill', tone: 'purple' }}
-          onPress={() => router.push('/users')}
-          title="权限管理"
-        />
+        {canUserAccessAdmin(user) ? (
+          <Row
+            icon={{ name: 'checkmark.seal.fill', tone: 'purple' }}
+            onPress={() => router.push('/users')}
+            title="权限管理"
+          />
+        ) : null}
       </GroupedSection>
 
       <GroupedSection>

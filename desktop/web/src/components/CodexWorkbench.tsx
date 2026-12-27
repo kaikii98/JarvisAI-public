@@ -166,6 +166,31 @@ export default function CodexWorkbench({
     saveThreads(threads);
   }, [threads]);
 
+  useEffect(() => {
+    const consumePendingPrompt = () => {
+      try {
+        const raw = window.sessionStorage.getItem("jarvis.desktop.pendingCodexPrompt");
+        if (!raw) return;
+        window.sessionStorage.removeItem("jarvis.desktop.pendingCodexPrompt");
+        const parsed = JSON.parse(raw) as { prompt?: string; filePaths?: string[] };
+        const parts: string[] = [];
+        if (parsed.prompt) parts.push(parsed.prompt.trim());
+        if (Array.isArray(parsed.filePaths) && parsed.filePaths.length > 0) {
+          parts.push(`关联文件：\n${parsed.filePaths.map((p) => `- ${p}`).join("\n")}`);
+        }
+        const combined = parts.filter(Boolean).join("\n\n");
+        if (combined) {
+          setDraft((prev) => (prev.trim() ? `${prev.trim()}\n\n${combined}` : combined));
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    consumePendingPrompt();
+    window.addEventListener("jarvis:open-codex", consumePendingPrompt);
+    return () => window.removeEventListener("jarvis:open-codex", consumePendingPrompt);
+  }, []);
+
   const refreshDiff = useCallback(
     async (wsPath: string, filePath = "", autoOpenOnChanges = false) => {
       if (!wsPath) return;

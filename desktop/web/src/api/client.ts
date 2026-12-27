@@ -8,6 +8,9 @@
  */
 import type {
   AgentsMdResponse,
+  BatchMoveApplyResponse,
+  BatchMovePlanResponse,
+  BatchMoveUndoResponse,
   BridgeApp,
   BriefingReport,
   ChatAttachmentInput,
@@ -33,6 +36,9 @@ import type {
   FastSearchResponse,
   FileActionResponse,
   FileDiffResponse,
+  FilePreviewResponse,
+  FileRenameResponse,
+  FileTrashResponse,
   Health,
   JmeBackupFile,
   MemoryItem,
@@ -966,6 +972,55 @@ export class ApiClient {
     });
   }
 
+  previewFile(path: string): Promise<FilePreviewResponse> {
+    return this.request<FilePreviewResponse>("/files/preview", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    });
+  }
+
+  revealFile(path: string): Promise<FileActionResponse> {
+    return this.request<FileActionResponse>("/files/reveal", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    });
+  }
+
+  renameFile(path: string, newName: string): Promise<FileRenameResponse> {
+    return this.request<FileRenameResponse>("/files/rename", {
+      method: "POST",
+      body: JSON.stringify({ path, new_name: newName }),
+    });
+  }
+
+  planBatchMove(paths: string[], targetDir: string): Promise<BatchMovePlanResponse> {
+    return this.request<BatchMovePlanResponse>("/files/batch-move/plan", {
+      method: "POST",
+      body: JSON.stringify({ paths, target_dir: targetDir }),
+    });
+  }
+
+  applyBatchMove(planId: string, confirmed = true): Promise<BatchMoveApplyResponse> {
+    return this.request<BatchMoveApplyResponse>("/files/batch-move/apply", {
+      method: "POST",
+      body: JSON.stringify({ plan_id: planId, confirmed }),
+    });
+  }
+
+  undoBatchMove(undoToken: string): Promise<BatchMoveUndoResponse> {
+    return this.request<BatchMoveUndoResponse>("/files/batch-move/undo", {
+      method: "POST",
+      body: JSON.stringify({ undo_token: undoToken }),
+    });
+  }
+
+  trashFiles(paths: string[], confirmed = true): Promise<FileTrashResponse> {
+    return this.request<FileTrashResponse>("/files/trash", {
+      method: "POST",
+      body: JSON.stringify({ paths, confirmed }),
+    });
+  }
+
   // ------------------------------------------------------------------ plugins & Codex ecosystem
   pluginsMarketplace(): Promise<{ items: PluginItem[]; count: number }> {
     return this.request("/plugins/marketplace");
@@ -1037,6 +1092,16 @@ export class ApiClient {
   pluginSkills(workspacePath = ""): Promise<SkillsCatalogResponse> {
     return this.request("/plugins/skills", {
       query: { workspace_path: workspacePath },
+    });
+  }
+
+  toggleBuiltinSkill(
+    slug: string,
+    enabled?: boolean,
+  ): Promise<{ skill: { slug: string; enabled: boolean } }> {
+    return this.request(`/plugins/skills/${encodeURIComponent(slug)}/toggle`, {
+      method: "POST",
+      body: JSON.stringify(enabled === undefined ? {} : { enabled }),
     });
   }
 

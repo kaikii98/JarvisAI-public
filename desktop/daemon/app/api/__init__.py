@@ -74,6 +74,8 @@ def build_api_router(
         router = getattr(module, "router", None)
         if router is not None:
             api.include_router(router, dependencies=[Depends(principal)])
+    if getattr(codex, "device_router", None) is not None:
+        api.include_router(codex.device_router, dependencies=[Depends(principal)])
 
     # Tier 2.5: a module may expose a console-only *half* (the JME importer reads an
     # arbitrary path). Included with the console guard even though the module is

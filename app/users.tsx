@@ -1,60 +1,28 @@
-import { useEffect, useState } from 'react';
-import { Banner, EmptyState, GroupedSection, Row, Screen } from '@/components/ui';
+import { Alert, Linking, StyleSheet, View } from 'react-native';
+import { Button, EmptyState, GroupedSection, Row, Screen } from '@/components/ui';
+import { spacing } from '@/constants/theme';
 import {
-  authClient,
-  AuthError,
-  type AuthUser,
+  canUserAccessAdmin,
+  DEFAULT_JARVISHUB_URL,
+  formatAdminRoleLabel,
 } from '@/services/auth/authClient';
-import { getAccessToken as getToken, useAuthStore } from '@/stores/authStore';
+import { useAuthStore } from '@/stores/authStore';
+
+export const JARVISHUB_ADMIN_URL = `${DEFAULT_JARVISHUB_URL}/admin`;
 
 /**
- * 用户管理（二级页面，接口预留）。
- * 只有管理员可见；后端未配置时显示空态与原因，不展示假用户列表。
+ * 权限与管理概览（对齐 JarvisHub can_access_admin 与 admin_role）。
+ * 非管理员隐藏/拦截；管理员展示只读概览与一键打开后台入口。
  */
 export default function UsersScreen() {
   const user = useAuthStore((state) => state.user);
-  const [items, setItems] = useState<AuthUser[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const isAdmin = canUserAccessAdmin(user);
 
-  const isAdmin = user !== null && (user.role === 'owner' || user.role === 'admin');
-
-  useEffect(() => {
-    if (!isAdmin) {
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    (async () => {
-      try {
-        const token = await getToken();
-        if (token === null) {
-          throw new AuthError('UNAUTHORIZED', '未登录。');
-        }
-        const page = await authClient.listUsers(token);
-        if (!cancelled) {
-          setItems(page.items);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof AuthError ? err.message : '读取用户失败。');
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isAdmin]);
-
-  if (!isAdmin) {
+  if (!isAdmin || user === null) {
     return (
-      <Screen title="用户管理">
+      <Screen title="权限管理">
         <EmptyState
-          description="只有管理员可以查看用户列表。"
+          description="仅 super_admin 或 ops_admin 管理员可访问此页面。"
           icon="lock.fill"
           title="无访问权限"
         />
@@ -62,26 +30,45 @@ export default function UsersScreen() {
     );
   }
 
+  const handleOpenAdmin = async () => {
+    try {
+      const supported = await Linking.canOpenURL(JARVISHUB_ADMIN_URL);
+      if (!supported) {
+        Alert.alert('无法打开浏览器', `请手动访问 ${JARVISHUB_ADMIN_URL}`);
+        return;
+      }
+      await Linking.openURL(JARVISHUB_ADMIN_URL);
+    } catch {
+      Alert.alert('打开失败', `请手动访问 ${JARVISHUB_ADMIN_URL}`);
+    }
+  };
+
   return (
-    <Screen subtitle="管理账户与角色。" title="用户管理">
-      {error !== null ? <Banner message={error} variant="warning" /> : null}
-      {!loading && items.length === 0 && error === null ? (
-        <EmptyState
-          description="账户服务接入后，这里会显示真实用户。"
-          icon="person.2.fill"
-          title="暂无用户数据"
+    <Screen subtitle="JarvisHub 管理控制台入口（只读概览）" title="权限管理">
+      <GroupedSection title="管理员身份">
+        <Row title="当前账号" value={user.name} />
+        {user.email ? <Row title="绑定邮箱" value={user.email} /> : null}
+        <Row
+          title="管理角色"
+          value={formatAdminRoleLabel(user.adminRole, user.role)}
         />
-      ) : null}
-      <GroupedSection title="用户">
-        {items.map((item) => (
-          <Row
-            key={item.id}
-            subtitle={item.email ?? undefined}
-            title={item.name}
-            value={item.role}
-          />
-        ))}
+        <Row title="管理后台地址" value={JARVISHUB_ADMIN_URL} />
       </GroupedSection>
+
+      <View style={styles.actions}>
+        <Button
+          onPress={() => void handleOpenAdmin()}
+          testID="open-jarvishub-admin-btn"
+          title="打开 JarvisHub 管理后台"
+        />
+      </View>
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  actions: {
+    paddingHorizontal: spacing.page,
+    paddingTop: spacing.md,
+  },
+});

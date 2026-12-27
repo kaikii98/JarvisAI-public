@@ -14,6 +14,7 @@ from .services.cloud_account import CloudAccountService
 from .services.devices import DEVICES_FILENAME, DeviceRegistry
 from .services.discovery import DiscoveryService
 from .services.embedded_jme import EmbeddedJme
+from .services.file_manager import FileManagerService
 from .services.jai_chat import CHAT_SESSIONS_FILENAME, ChatSessionStore, JaiChatEngine
 from .services.jme_proxy import JmeProxy
 from .services.mac_ops import MacOpsService
@@ -64,6 +65,9 @@ class DesktopApp:
         self.memory_organizer = MemoryOrganizerService(self)
         self.scheduler = SchedulerService(self)
         self.media_files = MediaFilesService(self.store, audit=self.audit)
+        self.file_manager = FileManagerService(
+            self.store, media_files=self.media_files, audit=self.audit
+        )
         self.mac_ops = MacOpsService(self.store, audit=self.audit)
         self.mac_permissions = MacPermissionsService(self.store)
         self.cloud_account = CloudAccountService(self.store, transport=cloud_transport)

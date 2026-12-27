@@ -23,6 +23,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import __version__
 from .api import build_api_router
 from .api import cloud as cloud_api
+from .api import codex as codex_api
+from .api import files as files_api
 from .config import ConfigError, ConfigStore
 from .container import DesktopApp
 from .deps import build_auth_dependency, build_console_dependency, build_principal_dependency
@@ -109,6 +111,16 @@ def create_app(store: Optional[ConfigStore] = None, desktop: Optional[DesktopApp
 
     _register_error_handlers(app)
     app.include_router(build_api_router(auth_dependency, principal_dependency, console_dependency))
+    app.include_router(
+        files_api.router,
+        prefix="/v1",
+        dependencies=[Depends(principal_dependency)],
+    )
+    app.include_router(
+        codex_api.device_router,
+        prefix="/v1",
+        dependencies=[Depends(principal_dependency)],
+    )
     app.include_router(
         cloud_api.router,
         prefix="/api/v1",
@@ -228,7 +240,7 @@ def _mount_console(app: FastAPI) -> None:
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def _spa(full_path: str) -> Any:
-        if full_path.startswith("api/"):
+        if full_path.startswith("api/") or full_path.startswith("v1/"):
             return UTF8JSONResponse(
                 status_code=404, content={"error": {"code": "not_found", "message": "路径不存在"}}
             )

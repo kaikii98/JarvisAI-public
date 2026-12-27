@@ -465,3 +465,45 @@ def test_plugins_api_full_lifecycle_and_auth(client, auth, tmp_path: Path) -> No
     assert d1.json()["deleted"] is True
     d2 = client.delete("/api/v1/plugins/codex-sample", headers=auth)
     assert d2.status_code == 200
+
+
+def test_phase_b_builtin_skills_and_toggle(client: TestClient, auth: Dict[str, str]) -> None:
+    sk = client.get("/api/v1/plugins/skills", headers=auth)
+    assert sk.status_code == 200
+    payload = sk.json()
+    assert payload["used_bytes"] <= SKILLS_CATALOG_BUDGET_BYTES
+
+    by_slug = {item["slug"]: item for item in payload["skills"]}
+    for expected in (
+        "downloads-organizer",
+        "weekly-report-digest",
+        "git-diff-security-audit",
+        "table-log-summary",
+    ):
+        assert expected in by_slug
+        assert by_slug[expected]["builtin"] is True
+        assert by_slug[expected]["enabled"] is True
+
+    assert by_slug["downloads-organizer"]["permission"] == "L2"
+    assert by_slug["weekly-report-digest"]["permission"] == "L0"
+
+    # Toggle off hides it from injected prompt, while keeping metadata entry
+    t_off = client.post(
+        "/api/v1/plugins/skills/table-log-summary/toggle",
+        headers=auth,
+        json={"enabled": False},
+    )
+    assert t_off.status_code == 200
+    assert t_off.json()["skill"]["enabled"] is False
+
+    sk_after = client.get("/api/v1/plugins/skills", headers=auth).json()
+    assert "$table-log-summary" not in sk_after["prompt"]
+
+    # Toggle back on
+    t_on = client.post(
+        "/api/v1/plugins/skills/table-log-summary/toggle",
+        headers=auth,
+        json={"enabled": True},
+    )
+    assert t_on.status_code == 200
+    assert t_on.json()["skill"]["enabled"] is True

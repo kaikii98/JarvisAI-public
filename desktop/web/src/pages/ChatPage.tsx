@@ -83,7 +83,13 @@ export default function ChatPage({
   const [effort, setEffort] = useState("medium");
   const [webMode, setWebMode] = useState("auto");
   const [sandboxMode, setSandboxMode] = useState<SandboxMode>("workspace-write");
-  const [agentMode, setAgentMode] = useState(false);
+  const [agentMode, setAgentMode] = useState<boolean>(() => {
+    try {
+      return Boolean(window.sessionStorage.getItem("jarvis.desktop.pendingCodexPrompt"));
+    } catch {
+      return false;
+    }
+  });
   const [codexStatus, setCodexStatus] = useState<CodexStatus | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSetting[]>([]);
   const [selectedWorkspace, setSelectedWorkspace] = useState("");
@@ -110,6 +116,12 @@ export default function ChatPage({
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onOpenCodex = () => setAgentMode(true);
+    window.addEventListener("jarvis:open-codex", onOpenCodex);
+    return () => window.removeEventListener("jarvis:open-codex", onOpenCodex);
+  }, []);
 
   const loadSessions = useCallback(
     async (query = searchQ) => {

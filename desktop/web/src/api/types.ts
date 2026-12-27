@@ -709,10 +709,14 @@ export interface SkillsCatalogResponse {
   truncated: boolean;
   skills: {
     name: string;
+    title?: string;
     slug: string;
     description: string;
     permission: string;
     source: string;
+    builtin?: boolean;
+    enabled?: boolean;
+    default_prompt?: string;
   }[];
 }
 
@@ -992,4 +996,72 @@ export interface FileActionResponse {
   ok: boolean;
   message: string;
   path?: string;
+}
+
+export interface FilePreviewResponse {
+  name: string;
+  path: string;
+  size_bytes: number;
+  mtime: number;
+  mtime_str: string;
+  mime_type: string;
+  extension: string;
+  source: string;
+  kind: "text" | "markdown" | "json" | "csv" | "image" | "binary" | string;
+  content: string;
+  truncated: boolean;
+  preview_limit_bytes: number;
+  width?: number | null;
+  height?: number | null;
+  thumbnail_url?: string | null;
+}
+
+export interface FileRenameResponse {
+  ok: boolean;
+  old_path: string;
+  new_path: string;
+  name: string;
+  source: string;
+}
+
+export interface BatchMovePlanItem {
+  src: string;
+  dst: string;
+  name: string;
+  source: string;
+  conflict: boolean;
+  conflict_reason: string;
+}
+
+export interface BatchMovePlanResponse {
+  plan_id: string;
+  target_dir: string;
+  items: BatchMovePlanItem[];
+  total_count: number;
+  movable_count: number;
+  conflict_count: number;
+  can_apply: boolean;
+}
+
+export interface BatchMoveApplyResponse {
+  ok: boolean;
+  plan_id: string;
+  undo_token: string;
+  moved_count: number;
+  skipped_count: number;
+  items: { src: string; dst: string }[];
+}
+
+export interface BatchMoveUndoResponse {
+  ok: boolean;
+  undo_token: string;
+  restored_count: number;
+  failed_count: number;
+  items: { src: string; dst: string }[];
+}
+
+export interface FileTrashResponse {
+  ok: boolean;
+  trashed_count: number;
+  items: { path: string; name: string; backend: string }[];
 }

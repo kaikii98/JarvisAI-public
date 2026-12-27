@@ -1,9 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
+import { SandboxCodingBar } from '@/components/chat/SandboxCodingBar';
 import { Button, GroupedSection, Row } from '@/components/ui';
 import { radii, spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
+import {
+  approveDesktopCodexTurn,
+  checkDesktopNodeHealth,
+  interruptDesktopCodexTurn,
+  searchDesktopFiles,
+  streamDesktopCodexTurn,
+  type DesktopNodeHealth,
+  type RemoteDesktopFileHit,
+} from '@/services/bridge/remoteDesktopClient';
+import type { JaiApprovalRequest } from '@/services/jai/types';
+import { getPcBridgeTokenStore } from '@/services/security/apiKeyStore';
 import { usePcBridgeStore } from '@/stores/bridgeStore';
 import { PC_BRIDGE_ACTIVE_STATUSES, type PcBridgeWorkspace } from '@/types/bridge';
 import { PcBridgeRunCard } from './PcBridgeRunCard';
@@ -55,16 +67,197 @@ export function PcBridgeWorkbench() {
   const fetchDiffStat = usePcBridgeStore((state) => state.fetchDiffStat);
   const createRun = usePcBridgeStore((state) => state.createRun);
 
+  const saveConfig = usePcBridgeStore((state) => state.saveConfig);
+  const saveToken = usePcBridgeStore((state) => state.saveToken);
+  const hasToken = usePcBridgeStore((state) => state.hasToken);
+
   const [diffs, setDiffs] = useState<Record<string, DiffState>>({});
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [composerError, setComposerError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
+  // 远程桌面节点（局域网地址 + 配对 Token + 文件搜索 + Codex 远程下发）
+  const [nodeUrlInput, setNodeUrlInput] = useState('');
+  const [nodeTokenInput, setNodeTokenInput] = useState('');
+  const [nodeHealth, setNodeHealth] = useState<DesktopNodeHealth | null>(null);
+  const [nodeStatusText, setNodeStatusText] = useState<string>('未检测');
+  const [checkingNode, setCheckingNode] = useState(false);
+
+  const [fileQuery, setFileQuery] = useState('');
+  const [fileSource, setFileSource] = useState('');
+  const [fileResults, setFileResults] = useState<RemoteDesktopFileHit[]>([]);
+  const [searchingFiles, setSearchingFiles] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+
+  const [codexEnabled, setCodexEnabled] = useState(true);
+  const [codexPrompt, setCodexPrompt] = useState('');
+  const [codexOutput, setCodexOutput] = useState('');
+  const [codexRunning, setCodexRunning] = useState(false);
+  const [codexRunId, setCodexRunId] = useState<string | null>(null);
+  const [codexError, setCodexError] = useState<string | null>(null);
+  const [codexApproval, setCodexApproval] = useState<JaiApprovalRequest | null>(null);
+  const codexAbortRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
     void hydrate().then(() => refresh());
-    return () => stopPolling();
+    return () => {
+      stopPolling();
+      codexAbortRef.current?.abort();
+    };
   }, [hydrate, refresh, stopPolling]);
+
+  useEffect(() => {
+    if (config?.baseUrl && !nodeUrlInput) {
+      setNodeUrlInput(config.baseUrl);
+    }
+  }, [config?.baseUrl, nodeUrlInput]);
+
+  const handleSaveAndProbeNode = async () => {
+    const cleanUrl = nodeUrlInput.trim();
+    if (!cleanUrl) {
+      setNodeStatusText('请填写桌面端局域网地址');
+      return;
+    }
+    setCheckingNode(true);
+    try {
+      await saveConfig(cleanUrl);
+      if (nodeTokenInput.trim().length > 0) {
+        await saveToken(nodeTokenInput.trim());
+        setNodeTokenInput('');
+      }
+      const tokenStore = await getPcBridgeTokenStore();
+      const token = await tokenStore.readPcBridgeToken();
+      const health = await checkDesktopNodeHealth(cleanUrl, token);
+      setNodeHealth(health);
+      setNodeStatusText(
+        `在线 · ${health.device_name || '桌面节点'} (${health.platform_label || health.platform || 'Desktop'})`,
+      );
+    } catch (err) {
+      setNodeHealth(null);
+      setNodeStatusText(err instanceof Error ? err.message : '节点不可达');
+    } finally {
+      setCheckingNode(false);
+    }
+  };
+
+  const handleRemoteFileSearch = async () => {
+    const baseUrl = (nodeUrlInput.trim() || config?.baseUrl || '').trim();
+    if (!baseUrl) {
+      setFileError('请先填写并保存桌面端局域网地址');
+      return;
+    }
+    setSearchingFiles(true);
+    setFileError(null);
+    try {
+      const tokenStore = await getPcBridgeTokenStore();
+      const token = await tokenStore.readPcBridgeToken();
+      if (!token) {
+        throw new Error('尚未保存配对令牌，请先扫码配对或填写令牌');
+      }
+      const res = await searchDesktopFiles(baseUrl, token, {
+        q: fileQuery.trim(),
+        source: fileSource,
+        limit: 20,
+      });
+      setFileResults(res.hits ?? []);
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : '远程搜文件失败');
+    } finally {
+      setSearchingFiles(false);
+    }
+  };
+
+  const handleRunRemoteCodex = async () => {
+    const prompt = codexPrompt.trim();
+    if (!prompt || codexRunning) return;
+    const baseUrl = (nodeUrlInput.trim() || config?.baseUrl || '').trim();
+    if (!baseUrl) {
+      setCodexError('请先配置桌面端节点地址');
+      return;
+    }
+    setCodexRunning(true);
+    setCodexError(null);
+    setCodexOutput('');
+    setCodexApproval(null);
+    setCodexRunId(null);
+
+    const controller = new AbortController();
+    codexAbortRef.current = controller;
+
+    try {
+      const tokenStore = await getPcBridgeTokenStore();
+      const token = await tokenStore.readPcBridgeToken();
+      if (!token) {
+        throw new Error('尚未保存配对令牌，请先扫码配对或填写令牌');
+      }
+      await streamDesktopCodexTurn(
+        baseUrl,
+        token,
+        {
+          message: prompt,
+          sandboxMode: 'workspace-write',
+        },
+        {
+          onRunStarted: (rid) => setCodexRunId(rid),
+          onDelta: (chunk) => setCodexOutput((prev) => prev + chunk),
+          onApprovalRequired: (ap) => {
+            setCodexApproval({
+              requestId: ap.approvalId,
+              stepId: ap.runId || ap.approvalId,
+              toolName: ap.method,
+              toolLabel: `桌面 Codex · ${ap.method}`,
+              riskLevel: ap.riskLevel,
+              argsSummary: ap.summary,
+              reason: '高风险桌面操作需手机端二次确认',
+              createdAt: Date.now(),
+            });
+          },
+          onError: (msg) => setCodexError(msg),
+        },
+        controller.signal,
+      );
+    } catch (err) {
+      if ((err as { name?: string })?.name !== 'AbortError') {
+        setCodexError(err instanceof Error ? err.message : '远程 Codex 执行失败');
+      }
+    } finally {
+      setCodexRunning(false);
+      codexAbortRef.current = null;
+    }
+  };
+
+  const handleApproveCodex = async (decision: 'accept' | 'decline') => {
+    const baseUrl = (nodeUrlInput.trim() || config?.baseUrl || '').trim();
+    if (!baseUrl || !codexRunId || !codexApproval) return;
+    try {
+      const tokenStore = await getPcBridgeTokenStore();
+      const token = await tokenStore.readPcBridgeToken();
+      if (!token) return;
+      await approveDesktopCodexTurn(baseUrl, token, codexRunId, codexApproval.requestId, decision);
+      setCodexApproval(null);
+    } catch (err) {
+      setCodexError(err instanceof Error ? err.message : '审批提交失败');
+    }
+  };
+
+  const handleAbortCodex = async () => {
+    codexAbortRef.current?.abort();
+    const baseUrl = (nodeUrlInput.trim() || config?.baseUrl || '').trim();
+    if (baseUrl && codexRunId) {
+      try {
+        const tokenStore = await getPcBridgeTokenStore();
+        const token = await tokenStore.readPcBridgeToken();
+        if (token) {
+          await interruptDesktopCodexTurn(baseUrl, token, codexRunId);
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    setCodexRunning(false);
+    setCodexApproval(null);
+  };
 
   useEffect(() => {
     if (workspaces.length === 0) {
@@ -338,6 +531,167 @@ export function PcBridgeWorkbench() {
           />
         </View>
       </GroupedSection>
+
+      <GroupedSection
+        footer="复用桌面端 Daemon 局域网地址与配对令牌（纯黑白极简风，不破坏桌面端本机令牌）。"
+        title="远程桌面节点"
+      >
+        <View style={styles.composer}>
+          <Row
+            title="节点在线状态"
+            value={nodeHealth ? nodeStatusText : `${nodeStatusText}${hasToken ? ' · 已有令牌' : ''}`}
+          />
+          <TextInput
+            accessibilityLabel="桌面端局域网地址"
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setNodeUrlInput}
+            placeholder="例如 http://192.168.1.20:39200"
+            placeholderTextColor={theme.colors.textTertiary}
+            style={[
+              styles.singleInput,
+              { color: theme.colors.text, backgroundColor: theme.colors.controlBg },
+            ]}
+            value={nodeUrlInput}
+          />
+          <TextInput
+            accessibilityLabel="配对令牌"
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setNodeTokenInput}
+            placeholder={hasToken ? '已保存配对令牌（留空保持不变）' : '粘贴桌面端配对令牌'}
+            placeholderTextColor={theme.colors.textTertiary}
+            secureTextEntry
+            style={[
+              styles.singleInput,
+              { color: theme.colors.text, backgroundColor: theme.colors.controlBg },
+            ]}
+            value={nodeTokenInput}
+          />
+          <Button
+            disabled={checkingNode}
+            onPress={() => void handleSaveAndProbeNode()}
+            testID="remote-desktop-probe-btn"
+            title={checkingNode ? '检测中…' : '保存并检测在线状态'}
+          />
+        </View>
+      </GroupedSection>
+
+      <GroupedSection
+        footer="L0 只读检索桌面端索引，点击搜索结果可将文件路径注入下方 Codex 指令。"
+        title="远程查电脑文件（L0 只读）"
+      >
+        <View style={styles.composer}>
+          <View style={styles.chips}>
+            {['', '桌面', '下载', '微信', '企微'].map((src) => {
+              const active = fileSource === src;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  key={src || 'all'}
+                  onPress={() => setFileSource(src)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? theme.colors.accent : theme.colors.controlBg,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      { color: active ? theme.colors.brandText : theme.colors.text },
+                    ]}
+                  >
+                    {src || '全部'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <TextInput
+            accessibilityLabel="搜索桌面文件"
+            onChangeText={setFileQuery}
+            placeholder="输入文件名、拼音首字母或关键词"
+            placeholderTextColor={theme.colors.textTertiary}
+            style={[
+              styles.singleInput,
+              { color: theme.colors.text, backgroundColor: theme.colors.controlBg },
+            ]}
+            value={fileQuery}
+          />
+          <Button
+            disabled={searchingFiles}
+            onPress={() => void handleRemoteFileSearch()}
+            testID="remote-desktop-search-btn"
+            title={searchingFiles ? '搜索中…' : '远程搜索'}
+          />
+          {fileError ? (
+            <Text style={[styles.body, { color: theme.colors.danger }]}>{fileError}</Text>
+          ) : null}
+          {fileResults.map((hit) => (
+            <Pressable
+              key={hit.path}
+              onPress={() =>
+                setCodexPrompt((prev) =>
+                  prev.trim() ? `${prev.trim()}\n文件：${hit.path}` : `请处理电脑文件：${hit.path}`,
+                )
+              }
+              style={[styles.diffBox, { backgroundColor: theme.colors.controlBg }]}
+            >
+              <Text style={[styles.title, { color: theme.colors.text }]}>
+                [{hit.source}] {hit.name}
+              </Text>
+              <Text numberOfLines={1} style={[styles.body, { color: theme.colors.textSecondary }]}>
+                {hit.path}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </GroupedSection>
+
+      <GroupedSection title="远程桌面 Codex 任务（L2/L3 审批）">
+        <View style={styles.composer}>
+          <TextInput
+            accessibilityLabel="远程 Codex 指令"
+            multiline
+            onChangeText={setCodexPrompt}
+            placeholder="输入要下发给桌面端 Codex 的编程/文件整理任务"
+            placeholderTextColor={theme.colors.textTertiary}
+            style={[
+              styles.input,
+              { color: theme.colors.text, backgroundColor: theme.colors.controlBg },
+            ]}
+            value={codexPrompt}
+          />
+          <Button
+            disabled={!codexEnabled || codexRunning || codexPrompt.trim().length === 0}
+            onPress={() => void handleRunRemoteCodex()}
+            testID="remote-desktop-codex-send"
+            title={codexRunning ? '执行中…' : '下发 Codex 任务'}
+          />
+          {codexError ? (
+            <Text style={[styles.body, { color: theme.colors.danger }]}>{codexError}</Text>
+          ) : null}
+          {codexOutput.length > 0 ? (
+            <View style={[styles.diffBox, { backgroundColor: theme.colors.controlBg }]}>
+              <Text style={[styles.body, { color: theme.colors.text }]} selectable>
+                {codexOutput}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        <SandboxCodingBar
+          enabled={codexEnabled}
+          isRunning={codexRunning}
+          onAbort={() => void handleAbortCodex()}
+          onApprove={() => void handleApproveCodex('accept')}
+          onOpenManager={() => router.push('/sandbox')}
+          onReject={() => void handleApproveCodex('decline')}
+          onToggle={setCodexEnabled}
+          pendingApproval={codexApproval}
+        />
+      </GroupedSection>
     </>
   );
 }
@@ -409,5 +763,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     textAlignVertical: 'top',
+  },
+  singleInput: {
+    ...typography.body,
+    borderRadius: radii.small,
+    minHeight: 42,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
   },
 });

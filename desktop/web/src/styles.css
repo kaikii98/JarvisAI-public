@@ -2858,3 +2858,219 @@ textarea:focus {
   max-height: 60vh;
   overflow-y: auto;
 }
+
+/* ------------------------------------------------------------------ File Manager & Preview Drawer */
+.fs-shell {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.fs-shell.has-drawer {
+  grid-template-columns: minmax(0, 1fr) 420px;
+}
+
+.fs-card.is-selected {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.fm-checkbox {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.fm-drawer {
+  position: sticky;
+  top: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+}
+
+.fm-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+
+.fm-drawer-title-wrap {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fm-drawer-title {
+  font-size: 14px;
+  word-break: break-all;
+}
+
+.fm-drawer-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.fm-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fm-meta-grid {
+  font-size: 11px;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  word-break: break-all;
+}
+
+.fm-drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fm-code-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fm-truncated-note {
+  font-size: 11px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.fm-code-pre {
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+  max-height: 440px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.fm-image-box {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--bg);
+  display: flex;
+  justify-content: center;
+}
+
+.fm-image-preview {
+  max-width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.fm-batch-bar,
+.fm-undo-bar {
+  position: sticky;
+  bottom: 10px;
+  z-index: 20;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: var(--shadow-md);
+}
+
+.fm-batch-info,
+.fm-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fm-modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fm-modal-row {
+  display: flex;
+  gap: 8px;
+}
+
+.fm-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.fm-field-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.fm-plan-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fm-plan-summary {
+  font-size: 13px;
+}
+
+.fm-plan-list {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fm-plan-item {
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.fm-plan-conflict {
+  color: var(--danger);
+  margin-top: 2px;
+}
+
+@media (max-width: 960px) {
+  .fs-shell.has-drawer {
+    grid-template-columns: 1fr;
+  }
+}

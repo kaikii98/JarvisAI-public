@@ -264,6 +264,35 @@ export default function PluginsPage() {
     ],
   );
 
+  const handleToggleBuiltinSkill = useCallback(
+    async (slug: string, currentEnabled: boolean) => {
+      try {
+        const nextEnabled = !currentEnabled;
+        await client.toggleBuiltinSkill(slug, nextEnabled);
+        notify("ok", `内置技能 $${slug} 已${nextEnabled ? "启用" : "停用"}`);
+        await loadAll();
+      } catch (err) {
+        notify("error", (err as Error).message);
+      }
+    },
+    [client, loadAll, notify],
+  );
+
+  const handleRunBuiltinSkill = useCallback(
+    (slug: string, defaultPrompt?: string) => {
+      const prompt = defaultPrompt?.trim() || `请使用 $${slug} 协助处理当前工作区任务。`;
+      window.dispatchEvent(
+        new CustomEvent("jarvis:open-codex", {
+          detail: { prompt },
+        }),
+      );
+      notify("ok", `已加载 $${slug} 预设指令至 Codex 工作台`);
+    },
+    [notify],
+  );
+
+  const builtinSkills = (skillsInfo?.skills || []).filter((s) => s.builtin || s.source === "builtin");
+
   const budgetPct = skillsInfo
     ? Math.min(100, Math.round((skillsInfo.used_bytes / Math.max(1, skillsInfo.budget_bytes)) * 100))
     : 0;
@@ -337,6 +366,65 @@ export default function PluginsPage() {
           </button>
         </div>
       </div>
+
+      {builtinSkills.length > 0 && (
+        <section style={{ marginBottom: 18 }}>
+          <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
+            <strong>内置实用 Skills（Apache-2.0）</strong>
+            <span className="help">支持一键启用开关与预设 Prompt 跳转 Codex 工作台执行</span>
+          </div>
+          <div className="plugins-grid">
+            {builtinSkills.map((sk) => {
+              const enabled = sk.enabled ?? true;
+              return (
+                <article
+                  key={sk.slug}
+                  className={`plugin-card ${enabled ? "" : "is-disabled"}`}
+                >
+                  <div className="plugin-card-head">
+                    <div>
+                      <div className="plugin-card-title">{sk.title || sk.name}</div>
+                      <div className="plugin-card-id">${sk.slug} · builtin</div>
+                    </div>
+                    <div className="row" style={{ gap: 6 }}>
+                      <Badge kind="neutral">SKILL</Badge>
+                      <Badge
+                        kind={
+                          sk.permission === "L0"
+                            ? "ok"
+                            : sk.permission === "L1"
+                              ? "neutral"
+                              : "warn"
+                        }
+                      >
+                        {sk.permission}
+                      </Badge>
+                    </div>
+                  </div>
+                  <p className="plugin-card-desc">{sk.description || "无简介"}</p>
+                  <div className="plugin-card-foot">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => void handleToggleBuiltinSkill(sk.slug, enabled)}
+                    >
+                      {enabled ? "已启用" : "已停用"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={!enabled}
+                      onClick={() => handleRunBuiltinSkill(sk.slug, sk.default_prompt)}
+                    >
+                      立即运行
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {tab === "installed" && (
         <section className="plugins-grid">

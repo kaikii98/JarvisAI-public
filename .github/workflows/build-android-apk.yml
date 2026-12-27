@@ -25,7 +25,7 @@ jobs:
           cache: 'npm'
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -46,26 +46,73 @@ jobs:
           echo "Resolved version: $VERSION"
 
       - name: Expo prebuild Android
-        run: npx expo prebuild --platform android --clean
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Verify JarvisSandbox native injection
+        run: |
+          set -euo pipefail
+          SANDBOX_DIR="android/app/src/main/java/com/jarvisai/app/sandbox"
+          for file in JarvisSandboxModule.kt JarvisAgentForegroundService.kt JarvisSandboxPackage.kt; do
+            if [ ! -f "$SANDBOX_DIR/$file" ]; then
+              echo "Error: missing $SANDBOX_DIR/$file"
+              exit 1
+            fi
+          done
+          MAIN_APP="android/app/src/main/java/com/jarvisai/app/MainApplication.kt"
+          if ! grep -q "JarvisSandboxPackage" "$MAIN_APP"; then
+            echo "Error: JarvisSandboxPackage not registered in $MAIN_APP"
+            exit 1
+          fi
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "JarvisAgentForegroundService" "$MANIFEST"; then
+            echo "Error: JarvisAgentForegroundService missing from $MANIFEST"
+            exit 1
+          fi
+          if ! grep -q "cn.trumpcard.jarvis.minilinux" "$MANIFEST"; then
+            echo "Error: cn.trumpcard.jarvis.minilinux query missing from $MANIFEST"
+            exit 1
+          fi
+          echo "Verified JarvisSandbox native module injection."
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
 
       - name: Build release APK (debug-signed)
         working-directory: android
         run: ./gradlew assembleRelease
 
-      - name: Rename APK artifact
+      - name: Rename APK artifacts
         run: |
+          set -euo pipefail
           VERSION="${{ steps.version.outputs.version }}"
-          APK_PATH=$(find android/app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ]; then
+
+          DEBUG_APK_PATH=$(find android/app/build/outputs/apk/debug -maxdepth 1 -name "*.apk" | head -n 1)
+          if [ -z "$DEBUG_APK_PATH" ]; then
+            echo "Error: debug APK not found"
+            exit 1
+          fi
+          cp "$DEBUG_APK_PATH" "JarvisAI-${VERSION}-android-debug.apk"
+          ls -lh "JarvisAI-${VERSION}-android-debug.apk"
+
+          RELEASE_APK_PATH=$(find android/app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
+          if [ -z "$RELEASE_APK_PATH" ]; then
             echo "Error: release APK not found"
             exit 1
           fi
-          cp "$APK_PATH" "JarvisAI-${VERSION}-android.apk"
-          ls -lh "JarvisAI-${VERSION}-android.apk"
+          cp "$RELEASE_APK_PATH" "JarvisAI-${VERSION}-android-release.apk"
+          ls -lh "JarvisAI-${VERSION}-android-release.apk"
 
-      - name: Upload APK artifact
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JarvisAI-${{ steps.version.outputs.version }}-android
-          path: JarvisAI-${{ steps.version.outputs.version }}-android.apk
+          name: jarvisai-android-debug-apk
+          path: JarvisAI-${{ steps.version.outputs.version }}-android-debug.apk
+          retention-days: 14
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvisai-android-release-apk
+          path: JarvisAI-${{ steps.version.outputs.version }}-android-release.apk
           retention-days: 14

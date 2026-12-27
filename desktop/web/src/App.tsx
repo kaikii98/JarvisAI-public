@@ -133,8 +133,23 @@ export default function App() {
 
   useEffect(() => {
     const onFocusChat = () => setPage("chat");
+    const onOpenCodex = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ prompt?: string; filePaths?: string[] }>).detail;
+      if (detail) {
+        try {
+          window.sessionStorage.setItem("jarvis.desktop.pendingCodexPrompt", JSON.stringify(detail));
+        } catch {
+          /* ignore */
+        }
+      }
+      setPage("chat");
+    };
     window.addEventListener("jarvis:focus-chat", onFocusChat);
-    return () => window.removeEventListener("jarvis:focus-chat", onFocusChat);
+    window.addEventListener("jarvis:open-codex", onOpenCodex);
+    return () => {
+      window.removeEventListener("jarvis:focus-chat", onFocusChat);
+      window.removeEventListener("jarvis:open-codex", onOpenCodex);
+    };
   }, []);
 
   useEffect(() => {

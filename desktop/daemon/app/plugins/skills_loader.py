@@ -7,6 +7,7 @@ via ``$skill-name`` triggers or explicit requests.
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -56,6 +57,40 @@ class SkillsLoader:
             else Path(__file__).resolve().parent / "builtin_skills"
         )
         self.registry = registry
+        self.state_file = self.plugins_root.parent / "builtin_skills_state.json"
+
+    def _load_builtin_state(self) -> Dict[str, bool]:
+        if not self.state_file.is_file():
+            return {}
+        try:
+            raw = json.loads(self.state_file.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return {str(k).lower(): bool(v) for k, v in raw.items()}
+        except Exception:
+            pass
+        return {}
+
+    def _save_builtin_state(self, state: Dict[str, bool]) -> None:
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        self.state_file.write_text(
+            json.dumps(state, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def toggle_builtin(self, slug: str, enabled: Optional[bool] = None) -> Dict[str, Any]:
+        clean = str(slug or "").strip().lstrip("$").lower()
+        skills = self.discover()
+        target = next((s for s in skills if s["slug"] == clean and s["source"] == "builtin"), None)
+        if target is None:
+            from ..errors import ApiError
+
+            raise ApiError(404, "skill_not_found", f"未找到内置技能：{clean}")
+        state = self._load_builtin_state()
+        current = state.get(clean, True)
+        next_val = (not current) if enabled is None else bool(enabled)
+        state[clean] = next_val
+        self._save_builtin_state(state)
+        return {**target, "enabled": next_val}
 
     def _enabled_plugin_dirs(self) -> List[Tuple[str, Path]]:
         if not self.plugins_root.is_dir():
@@ -140,22 +175,31 @@ class SkillsLoader:
                 if not key:
                     continue
                 desc = str(meta.get("description") or "").strip()[:240]
+                title = str(meta.get("title") or raw_name).strip()[:80]
+                default_prompt = str(meta.get("default_prompt") or f"请使用 ${key} 协助处理当前任务。").strip()
                 perm = str(meta.get("permission") or "L0").strip().upper()
                 if perm not in ("L0", "L1", "L2", "L3"):
                     perm = "L0"
                 # Later roots (workspace / plugin) override earlier roots with the same name.
                 by_name[key] = {
                     "name": raw_name,
+                    "title": title,
                     "slug": key,
                     "description": desc,
                     "permission": perm,
+                    "default_prompt": default_prompt,
+                    "builtin": src_label == "builtin",
                     "source": src_label,
                     "path": str(skill_file),
                     "root": str(root_resolved),
                     "dir": str(skill_file.parent),
                     "bytes": len(raw.encode("utf-8")),
                 }
-        return sorted(by_name.values(), key=lambda s: s["slug"])
+        state = self._load_builtin_state()
+        out = sorted(by_name.values(), key=lambda s: s["slug"])
+        for item in out:
+            item["enabled"] = state.get(item["slug"], True) if item["source"] == "builtin" else True
+        return out
 
     def build_metadata_prompt(
         self,
@@ -171,6 +215,8 @@ class SkillsLoader:
         truncated = False
 
         for sk in skills:
+            if not sk.get("enabled", True):
+                continue
             desc = (sk.get("description") or "无简介").replace("\n", " ")[:140]
             line = f"- ${sk['slug']} ({sk['source']}, {sk['permission']}): {desc}\n"
             line_bytes = len(line.encode("utf-8"))
@@ -193,10 +239,14 @@ class SkillsLoader:
             "skills": [
                 {
                     "name": s["name"],
+                    "title": s.get("title", s["name"]),
                     "slug": s["slug"],
                     "description": s["description"],
                     "permission": s["permission"],
                     "source": s["source"],
+                    "builtin": bool(s.get("builtin", False)),
+                    "enabled": bool(s.get("enabled", True)),
+                    "default_prompt": s.get("default_prompt", ""),
                 }
                 for s in skills
             ],

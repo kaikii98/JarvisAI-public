@@ -90,6 +90,8 @@ export type AuthUser = {
   name: string;
   email: string | null;
   role: 'owner' | 'admin' | 'member';
+  canAccessAdmin?: boolean;
+  adminRole?: string | null;
   createdAt: string;
 };
 
@@ -294,16 +296,35 @@ async function getDefaultSecureStore(): Promise<SecureKeyValueStore> {
 
 function mapAdminRoleToLegacyRole(adminRole?: string): AuthUser['role'] {
   if (adminRole === 'super_admin') return 'owner';
-  if (adminRole === 'partner') return 'admin';
+  if (adminRole === 'ops_admin' || adminRole === 'partner') return 'admin';
   return 'member';
 }
 
+export function canUserAccessAdmin(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  if (user.canAccessAdmin === true) return true;
+  if (user.adminRole === 'super_admin' || user.adminRole === 'ops_admin') return true;
+  return user.role === 'owner' || user.role === 'admin';
+}
+
+export function formatAdminRoleLabel(adminRole?: string | null, legacyRole?: AuthUser['role']): string {
+  if (adminRole === 'super_admin' || legacyRole === 'owner') return '超级管理员 (super_admin)';
+  if (adminRole === 'ops_admin' || legacyRole === 'admin') return '运维管理员 (ops_admin)';
+  return '普通成员';
+}
+
 function quotaToAuthUser(quota: CloudQuota): AuthUser {
+  const canAccess =
+    quota.can_access_admin === true ||
+    quota.admin_role === 'super_admin' ||
+    quota.admin_role === 'ops_admin';
   return {
     id: quota.user_id,
     name: quota.nickname || quota.email.split('@')[0] || 'Jarvis 用户',
     email: quota.email,
     role: mapAdminRoleToLegacyRole(quota.admin_role),
+    canAccessAdmin: canAccess,
+    adminRole: quota.admin_role ?? null,
     createdAt: quota.created_at,
   };
 }

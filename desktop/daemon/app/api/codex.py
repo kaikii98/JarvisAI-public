@@ -27,6 +27,7 @@ from ..plugins.env_guard import safe_resolve_within
 from ..plugins.executor import resolve_allowed_workspace
 
 router = APIRouter(tags=["codex"])
+device_router = APIRouter(tags=["codex-device"])
 
 SSE_HEADERS = {
     "Cache-Control": "no-cache, no-transform",
@@ -39,7 +40,7 @@ def _desktop(request: Request) -> DesktopApp:
     return request.app.state.desktop
 
 
-@router.get("/codex/status")
+@device_router.get("/codex/status")
 def codex_status(request: Request) -> Dict[str, Any]:
     return _desktop(request).codex_bridge.status()
 
@@ -101,7 +102,7 @@ async def iter_sse_with_keepalive(
                 pass
 
 
-@router.post("/codex/turns")
+@device_router.post("/codex/turns")
 async def start_codex_turn(request: Request, payload: Optional[Dict[str, Any]] = None) -> StreamingResponse:
     app = _desktop(request)
     body = payload or {}
@@ -127,7 +128,7 @@ async def start_codex_turn(request: Request, payload: Optional[Dict[str, Any]] =
     )
 
 
-@router.post("/codex/turns/{run_id}/approve")
+@device_router.post("/codex/turns/{run_id}/approve")
 def approve_codex_turn(
     request: Request,
     run_id: str,
@@ -144,7 +145,7 @@ def approve_codex_turn(
     )
 
 
-@router.post("/codex/turns/{run_id}/interrupt")
+@device_router.post("/codex/turns/{run_id}/interrupt")
 async def interrupt_codex_turn(request: Request, run_id: str) -> Dict[str, Any]:
     return await _desktop(request).codex_bridge.interrupt(run_id)
 
@@ -299,4 +300,4 @@ def get_workspace_diff(
     }
 
 
-__all__ = ["router"]
+__all__ = ["router", "device_router"]
