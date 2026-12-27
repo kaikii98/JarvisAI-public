@@ -3,544 +3,566 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JarvisAI · 开源跨端个人 AI 中枢</title>
-  <meta name="description" content="JarvisAI 是开源跨端个人 AI 中枢，支持免配置 JarvisHub 云端额度与本地自带 API Key（BYOK），提供手机直连电脑文件与 HTTP 206 流媒体、跨平台安全管家与 JME 持久记忆同步。" />
+  <title>JarvisAI — 开源跨端个人 AI 中枢 · 2027.01.11 内测预注册开启</title>
+  <meta name="description" content="JarvisAI 是开源跨端个人 AI 中枢，2027 年 1 月 11 日正式开启内测。立即预注册前 100 名最高送 200 积分与旗舰模型体验权益。" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="JarvisAI · 开源跨端个人 AI 中枢" />
-  <meta property="og:description" content="支持免配置 JarvisHub 云端额度与本地自带 API Key · 手机直连电脑文件与流媒体" />
+  <meta property="og:title" content="JarvisAI — 开源跨端个人 AI 中枢 · 2027.01.11 内测预注册开启" />
+  <meta property="og:description" content="2027 年 1 月 11 日正式开启内测，前 100 名最高立送 200 积分与专属模型体验权益，全员尊享正式版 7 折。" />
   <meta property="og:url" content="https://trumpcard.cn/" />
   <meta name="theme-color" content="#000000" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="stylesheet" href="./styles.css" />
+  <script defer src="./config.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="container nav-inner">
-      <a class="brand" href="#top" aria-label="JarvisAI 首页">
-        <svg class="brand-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-          <rect x="2" y="2" width="60" height="60" rx="14" fill="#000000" stroke="#26262A" stroke-width="2.5" />
-          <path d="M22 18H42V24H37V37.5C37 43.299 32.299 48 26.5 48H21V42H26.2C28.851 42 31 39.851 31 37.2V24H22V18Z" fill="#FFFFFF" />
-        </svg>
+  <header class="nav">
+    <div class="nav-inner">
+      <a href="#top" class="brand">
+        <span class="brand-mark">J</span>
         <span>JarvisAI</span>
       </a>
-
       <nav class="nav-links" aria-label="主导航">
-        <a class="nav-link" href="#preregister">公测预注册</a>
-        <a class="nav-link" href="#features">核心能力</a>
-        <a class="nav-link" href="#download">四端下载</a>
-        <a class="nav-link" href="https://github.com/marcuslong0618/JarvisAI-public#readme" target="_blank" rel="noopener noreferrer">开源文档</a>
-        <a class="nav-link" href="https://github.com/marcuslong0618/JarvisAI-public" target="_blank" rel="noopener noreferrer">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
-          </svg>
-          <span>GitHub</span>
-        </a>
+        <a href="#perks" data-i18n="nav_perks">预注册福利</a>
+        <a href="#register" data-i18n="nav_register">立即预注册</a>
+        <a href="#features" data-i18n="nav_features">最新功能</a>
+        <a href="#timeline" data-i18n="nav_timeline">开发历程</a>
+        <a href="#roadmap" data-i18n="nav_roadmap">未来规划</a>
+        <a href="#downloads" data-i18n="nav_downloads">四端下载</a>
       </nav>
-
-      <button
-        id="mobile-menu-toggle"
-        class="menu-toggle"
-        type="button"
-        aria-label="展开导航菜单"
-        aria-expanded="false"
-        aria-controls="mobile-menu"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-          <line x1="4" y1="7" x2="20" y2="7" />
-          <line x1="4" y1="12" x2="20" y2="12" />
-          <line x1="4" y1="17" x2="20" y2="17" />
-        </svg>
-      </button>
-    </div>
-
-    <div id="mobile-menu" class="mobile-menu">
-      <nav class="mobile-nav-list" aria-label="移动端导航">
-        <a class="mobile-nav-link" href="#preregister">公测预注册</a>
-        <a class="mobile-nav-link" href="#features">核心能力</a>
-        <a class="mobile-nav-link" href="#download">四端下载</a>
-        <a class="mobile-nav-link" href="https://github.com/marcuslong0618/JarvisAI-public#readme" target="_blank" rel="noopener noreferrer">开源文档</a>
-        <a class="mobile-nav-link" href="https://github.com/marcuslong0618/JarvisAI-public" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </nav>
+      <div class="nav-actions">
+        <button type="button" class="lang-btn" id="langToggle">EN</button>
+        <button type="button" class="btn btn-primary btn-sm" id="navCta" data-i18n="nav_cta">抢占内测名额</button>
+      </div>
     </div>
   </header>
 
   <main id="top">
+    <!-- Hero -->
     <section class="hero">
-      <div class="container hero-inner">
-        <a class="version-pill" href="#download">
-          <span class="version-pill-dot" aria-hidden="true"></span>
-          <span class="mono">v3.1.0</span>
-          <span>四端正式发布 · 查看安装包</span>
-        </a>
-
-        <h1 class="hero-title">开源跨端个人 AI 中枢</h1>
-
-        <p class="hero-subtitle">
-          支持免配置 JarvisHub 云端额度与本地自带 API Key · 手机直连电脑文件与流媒体
-        </p>
-
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="#preregister">
-            <span>参与分层限量预注册</span>
-          </a>
-          <a id="hero-download-btn" class="btn btn-secondary" href="#download">
-            <span id="hero-download-label">下载客户端</span>
-            <span id="hero-download-sub" class="btn-sub" hidden></span>
-          </a>
-          <a class="btn btn-secondary" href="https://github.com/marcuslong0618/JarvisAI-public" target="_blank" rel="noopener noreferrer">
-            <span>查看 GitHub 源码</span>
-          </a>
-        </div>
-
-        <div class="capability-strip" aria-label="核心特性摘要">
-          <span class="capability-item">Apache-2.0 客户端全开源</span>
-          <span class="capability-sep" aria-hidden="true">/</span>
-          <span class="capability-item">Windows · macOS · Android · iOS</span>
-          <span class="capability-sep" aria-hidden="true">/</span>
-          <span class="capability-item">本地优先 · 零硬删安全护栏</span>
-        </div>
-      </div>
-    </section>
-
-    <section id="preregister" class="section">
       <div class="container">
-        <div class="section-header">
-          <div>
-            <span class="section-eyebrow">Limited Beta Preregistration</span>
-            <h2 class="section-title">分层限量公测预注册</h2>
-            <p class="section-desc">按注册先后顺序锁定阶梯席位，实时核销并原子发放至你的 JarvisHub 云端账户。</p>
+        <div class="hero-center">
+          <div class="pill">
+            <span class="pill-dot"></span>
+            <span data-i18n="hero_pill">最新版本：桌面端 v3.2.2 · 移动端 v4.0 预览 · 2027 年 1 月 11 日正式开启内测</span>
           </div>
-          <div class="prereg-live-pill" id="prereg-total-pill">
-            <span class="version-pill-dot" aria-hidden="true"></span>
-            <span id="prereg-total-text">正在同步实时余量…</span>
+          <h1 data-i18n="hero_title">开源跨端个人 AI 中枢</h1>
+          <p class="hero-sub" data-i18n="hero_sub">
+            内测上线时间已定档 <strong>2027 年 1 月 11 日</strong>。现在参与预注册，前 100 名最高立送 <strong>200 积分（约合 1,000 万 Token）</strong> 与稀缺旗舰模型体验权益；全员尊享 <strong>内测用户称号</strong> 及 <strong>未来正式版 7 折折扣</strong>。
+          </p>
+          <div class="countdown-strip" aria-label="内测上线倒计时">
+            <span data-i18n="cd_label">内测正式上线：<strong>2027-01-11 00:00 (UTC+8)</strong></span>
+            <span class="countdown-digits" id="launchCountdown">计算中...</span>
+          </div>
+          <div class="hero-cta">
+            <button type="button" class="btn btn-primary" id="heroRegisterBtn" data-i18n="hero_btn_primary">立即预注册 · 领 200 积分 →</button>
+            <a href="#perks" class="btn btn-secondary" data-i18n="hero_btn_secondary">查看三档内测福利</a>
+          </div>
+          <div class="hero-meta">
+            <span data-i18n="meta_1">Apache-2.0 客户端全开源</span>
+            <span class="sep">/</span>
+            <span data-i18n="meta_2">最新 v3.2.2 桌面端 · v4.0 移动端</span>
+            <span class="sep">/</span>
+            <span data-i18n="meta_3">单设备与单 IP 限注 1 个账号</span>
+            <span class="sep">/</span>
+            <button type="button" class="qq-inline-btn copy-qq-btn" data-i18n="meta_qq">官方 QQ 交流群：678591767（点击复制）</button>
           </div>
         </div>
 
-        <div class="tier-grid">
-          <article class="tier-card tier-card-featured" id="tier-card-1">
-            <div class="tier-head">
-              <span class="tier-range mono">RANK 01 – 20</span>
-              <span class="tier-remain mono" id="tier1-remaining">剩余 -- / 20</span>
-            </div>
-            <h3 class="tier-title">前 20 名 · 创始先锋席</h3>
-            <p class="tier-reward">送 <strong>200 积分</strong>（约合 1,000 万 Token）</p>
-            <p class="tier-model">赠送 <span class="mono">GPT-6.3 Astra</span> 体验权益</p>
-          </article>
-
-          <article class="tier-card" id="tier-card-2">
-            <div class="tier-head">
-              <span class="tier-range mono">RANK 21 – 100</span>
-              <span class="tier-remain mono" id="tier2-remaining">剩余 -- / 80</span>
-            </div>
-            <h3 class="tier-title">第 21–100 名 · 早期探索席</h3>
-            <p class="tier-reward">送 <strong>200 积分</strong>（约合 1,000 万 Token）</p>
-            <p class="tier-model">赠送 <span class="mono">deepseek4.1flash1210</span> 体验权益</p>
-          </article>
-
-          <article class="tier-card" id="tier-card-3">
-            <div class="tier-head">
-              <span class="tier-range mono">RANK 101+</span>
-              <span class="tier-remain mono">不限席位</span>
-            </div>
-            <h3 class="tier-title">第 101 名起 · 公测通行席</h3>
-            <p class="tier-reward">送 <strong>100 积分</strong>（约合 500 万 Token）</p>
-            <p class="tier-model">注册即领，直连 JarvisHub 云端网关</p>
-          </article>
-        </div>
-
-        <div class="shared-perks-bar">
-          <div class="shared-perks-badges">
-            <span class="perk-badge">全员共享：内测用户称号</span>
-            <span class="perk-badge">未来正式版 7 折永久折扣</span>
+        <!-- Live Seat Counter -->
+        <div class="seat-bar" aria-label="实时预注册名额">
+          <div class="seat-item">
+            <div class="seat-label" data-i18n="stat_total_label">当前已预注册</div>
+            <div class="seat-value"><span id="statTotal">—</span><small data-i18n="unit_people">位内测用户</small></div>
+            <div class="seat-note" data-i18n="stat_total_note">实时按名次原子锁定</div>
           </div>
-          <p class="shared-perks-note">每个设备与 IP 仅限注册 1 个账号，2027 年 1 月 11 日后正式公测</p>
-        </div>
-
-        <div class="prereg-panel">
-          <form id="prereg-form" class="prereg-form" novalidate>
-            <div class="hp-trap" aria-hidden="true">
-              <label for="hp-website">Website</label>
-              <input id="hp-website" name="website" type="text" tabindex="-1" autocomplete="off" />
-              <label for="hp-field">Extra</label>
-              <input id="hp-field" name="hp_field" type="text" tabindex="-1" autocomplete="off" />
-            </div>
-            <div class="prereg-form-grid">
-              <div class="form-field">
-                <label class="form-label" for="prereg-email">邮箱地址</label>
-                <div class="input-with-action">
-                  <input
-                    id="prereg-email"
-                    class="form-input"
-                    type="email"
-                    name="email"
-                    placeholder="you@example.com"
-                    autocomplete="email"
-                    required
-                  />
-                  <button id="send-otp-btn" class="btn-inline" type="button">发送验证码</button>
-                </div>
-              </div>
-
-              <div class="form-field">
-                <label class="form-label" for="prereg-otp">邮箱验证码</label>
-                <input
-                  id="prereg-otp"
-                  class="form-input mono"
-                  type="text"
-                  name="otp_code"
-                  inputmode="numeric"
-                  maxlength="6"
-                  placeholder="6 位数字验证码"
-                  autocomplete="one-time-code"
-                  required
-                />
-              </div>
-
-              <div class="form-field">
-                <label class="form-label" for="prereg-password">设置密码</label>
-                <input
-                  id="prereg-password"
-                  class="form-input"
-                  type="password"
-                  name="password"
-                  minlength="8"
-                  placeholder="至少 8 位字符"
-                  autocomplete="new-password"
-                  required
-                />
-              </div>
-
-              <div class="form-field">
-                <label class="form-label" for="prereg-nickname">昵称（可选）</label>
-                <input
-                  id="prereg-nickname"
-                  class="form-input"
-                  type="text"
-                  name="nickname"
-                  maxlength="32"
-                  placeholder="默认使用邮箱前缀"
-                  autocomplete="nickname"
-                />
-              </div>
-            </div>
-
-            <div id="turnstile-slot" class="turnstile-slot" aria-live="polite"></div>
-
-            <div id="prereg-feedback" class="prereg-feedback" role="status" aria-live="polite" hidden></div>
-
-            <div class="prereg-submit-row">
-              <span class="prereg-fp-hint mono" id="prereg-fp-hint">设备指纹就绪中…</span>
-              <button id="prereg-submit-btn" class="btn btn-primary" type="submit">
-                立即预注册并锁定席位
-              </button>
-            </div>
-          </form>
-
-          <div id="prereg-success" class="prereg-success" hidden>
-            <div class="prereg-success-head">
-              <span class="perk-badge">内测资格已锁定</span>
-              <h3 class="prereg-success-title" id="success-rank-title">你是第 -- 位内测用户</h3>
-            </div>
-            <div class="prereg-success-grid">
-              <div class="success-stat">
-                <span class="success-stat-label">已到账积分</span>
-                <span class="success-stat-value mono" id="success-credits">--</span>
-              </div>
-              <div class="success-stat" id="success-model-box">
-                <span class="success-stat-label">获赠专属模型</span>
-                <span class="success-stat-value mono" id="success-model">--</span>
-              </div>
-              <div class="success-stat">
-                <span class="success-stat-label">专属身份</span>
-                <span class="success-stat-value" id="success-tier">内测用户</span>
-              </div>
-              <div class="success-stat">
-                <span class="success-stat-label">正式版权益</span>
-                <span class="success-stat-value" id="success-discount">未来正式版 7 折</span>
-              </div>
-            </div>
-            <p class="prereg-success-tip">你现在可以直接下载 JarvisAI 客户端并使用该邮箱登录体验。</p>
+          <div class="seat-item">
+            <div class="seat-label" data-i18n="stat_t1_label">第 1–20 名 · 首发席位</div>
+            <div class="seat-value"><span id="statTier1">—</span><small data-i18n="stat_t1_unit">/ 20 剩余</small></div>
+            <div class="seat-note">200 积分 + GPT-6.3 Astra</div>
+          </div>
+          <div class="seat-item">
+            <div class="seat-label" data-i18n="stat_t2_label">第 21–100 名 · 先锋席位</div>
+            <div class="seat-value"><span id="statTier2">—</span><small data-i18n="stat_t2_unit">/ 80 剩余</small></div>
+            <div class="seat-note">200 积分 + deepseek4.1flash1210</div>
+          </div>
+          <div class="seat-item">
+            <div class="seat-label" data-i18n="stat_all_label">全员共享权益</div>
+            <div class="seat-value" data-i18n="stat_all_val">7 折 <small>正式版</small></div>
+            <div class="seat-note" data-i18n="stat_all_note">专属「内测用户」称号</div>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="features" class="section">
+    <!-- 3-Tier Pre-registration Perks -->
+    <section class="section" id="perks">
       <div class="container">
-        <div class="section-header">
+        <div class="section-head">
           <div>
-            <span class="section-eyebrow">Core Architecture</span>
-            <h2 class="section-title">核心能力</h2>
-            <p class="section-desc">手机端与桌面端协同工作，兼顾开箱即用的云端体验与彻底可控的本地运行。</p>
+            <div class="section-eyebrow">EARLY ACCESS REWARDS</div>
+            <h2 class="section-title" data-i18n="perks_title">三档限时预注册福利</h2>
+            <p class="section-desc" data-i18n="perks_desc">按服务端原子顺序号自动判定名次，积分注册即刻到账，名额先到先得。</p>
           </div>
-          <a class="section-link" href="https://github.com/marcuslong0618/JarvisAI-public#readme" target="_blank" rel="noopener noreferrer">
-            <span>阅读完整文档</span>
-            <span aria-hidden="true">→</span>
-          </a>
+          <button type="button" class="btn btn-secondary btn-sm" id="perksJumpBtn" data-i18n="perks_jump">去锁定我的名次 ↓</button>
         </div>
 
-        <div class="bento-grid">
-          <article class="bento-card bento-span-7">
+        <div class="tiers-grid">
+          <!-- Tier 1 -->
+          <article class="tier-card featured">
             <div>
-              <div class="bento-top">
-                <div class="bento-icon-box" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M4 7h11a4 4 0 0 1 0 8H9l-5 4V7Z" />
-                    <path d="M16 15h4v4l-3-2" />
-                  </svg>
-                </div>
-                <span class="bento-index">01</span>
+              <div class="tier-top">
+                <span class="tier-badge" data-i18n="t1_badge">首发限量</span>
+                <span class="tier-rank">RANK #01 – #20</span>
               </div>
-              <h3 class="bento-title">双轨对话与 JarvisHub</h3>
-              <p class="bento-desc">
-                注册即用免配置，也支持本地 BYOK 零依赖运行。内建快慢模型路由与自主联网深读，无需繁琐环境变量即可在多端间无缝切换。
-              </p>
+              <div class="tier-credits">200 <span class="tier-credits-unit" data-i18n="unit_credits">积分</span></div>
+              <div class="tier-token-eq" data-i18n="t1_eq">约合 1,000 万 Token 免费额度</div>
+              <div class="tier-model-box">
+                <div class="tier-model-k" data-i18n="gift_model">专属赠送模型体验</div>
+                <div class="tier-model-v">GPT-6.3 Astra</div>
+              </div>
+              <ul class="tier-list">
+                <li><span class="check-dot"></span><span data-i18n="perk_badge">专属「内测用户」身份称号</span></li>
+                <li><span class="check-dot"></span><span data-i18n="perk_discount">未来正式版永久 7 折折扣</span></li>
+                <li><span class="check-dot"></span><span data-i18n="perk_priority">优先体验四端公测新版本</span></li>
+              </ul>
             </div>
-            <div class="tag-row">
-              <span class="tag">JarvisHub 免配置额度</span>
-              <span class="tag">本地 BYOK 零依赖</span>
-              <span class="tag">快慢模型路由</span>
+            <div class="progress-wrap">
+              <div class="progress-meta">
+                <span data-i18n="remaining_label">剩余席位</span>
+                <span id="barTier1Text">20 / 20</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" id="barTier1Fill"></div></div>
             </div>
           </article>
 
-          <article class="bento-card bento-span-5">
+          <!-- Tier 2 -->
+          <article class="tier-card">
             <div>
-              <div class="bento-top">
-                <div class="bento-icon-box" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="4" width="18" height="14" rx="2" />
-                    <polygon points="10,8.5 15.5,11 10,13.5" />
-                    <line x1="8" y1="21" x2="16" y2="21" />
-                  </svg>
-                </div>
-                <span class="bento-index">02</span>
+              <div class="tier-top">
+                <span class="tier-badge" data-i18n="t2_badge">早期先锋</span>
+                <span class="tier-rank">RANK #21 – #100</span>
               </div>
-              <h3 class="bento-title">手机直连电脑文件</h3>
-              <p class="bento-desc">
-                HTTP 206 免下载流式播放，一键拉起 Infuse / VLC / nPlayer。局域网扫码或 6 位核对码配对，目录白名单与 4 小时短时效令牌保障安全。
-              </p>
+              <div class="tier-credits">200 <span class="tier-credits-unit" data-i18n="unit_credits">积分</span></div>
+              <div class="tier-token-eq" data-i18n="t2_eq">约合 1,000 万 Token 免费额度</div>
+              <div class="tier-model-box">
+                <div class="tier-model-k" data-i18n="gift_model">专属赠送模型体验</div>
+                <div class="tier-model-v">deepseek4.1flash1210</div>
+              </div>
+              <ul class="tier-list">
+                <li><span class="check-dot"></span><span data-i18n="perk_badge">专属「内测用户」身份称号</span></li>
+                <li><span class="check-dot"></span><span data-i18n="perk_discount">未来正式版永久 7 折折扣</span></li>
+                <li><span class="check-dot"></span><span data-i18n="perk_sync">支持桌面端与移动端云同步</span></li>
+              </ul>
             </div>
-            <div class="tag-row">
-              <span class="tag">HTTP 206</span>
-              <span class="tag">Infuse / VLC / nPlayer</span>
-              <span class="tag">4h 短时效令牌</span>
+            <div class="progress-wrap">
+              <div class="progress-meta">
+                <span data-i18n="remaining_label">剩余席位</span>
+                <span id="barTier2Text">80 / 80</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" id="barTier2Fill"></div></div>
             </div>
           </article>
 
-          <article class="bento-card bento-span-5">
+          <!-- Tier 3 -->
+          <article class="tier-card">
             <div>
-              <div class="bento-top">
-                <div class="bento-icon-box" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z" />
-                    <path d="m9.5 12 1.8 1.8 3.5-3.8" />
-                  </svg>
-                </div>
-                <span class="bento-index">03</span>
+              <div class="tier-top">
+                <span class="tier-badge" data-i18n="t3_badge">公测储备</span>
+                <span class="tier-rank">RANK #101+</span>
               </div>
-              <h3 class="bento-title">跨平台安全管家</h3>
-              <p class="bento-desc">
-                清理只进回收站/废纸篓，L0–L3 分级审批。高危操作硬编码二次确认，支持 SSRF 守卫下载及参数化 brew / winget 软件安装。
-              </p>
+              <div class="tier-credits">100 <span class="tier-credits-unit" data-i18n="unit_credits">积分</span></div>
+              <div class="tier-token-eq" data-i18n="t3_eq">约合 500 万 Token 免费额度</div>
+              <div class="tier-model-box">
+                <div class="tier-model-k" data-i18n="gift_model_3">可用模型</div>
+                <div class="tier-model-v" data-i18n="t3_model_v">云端标准模型池 + BYOK</div>
+              </div>
+              <ul class="tier-list">
+                <li><span class="check-dot"></span><span data-i18n="perk_badge">专属「内测用户」身份称号</span></li>
+                <li><span class="check-dot"></span><span data-i18n="perk_discount">未来正式版永久 7 折折扣</span></li>
+                <li><span class="check-dot"></span><span data-i18n="perk_open">公测期间不限名额持续发放</span></li>
+              </ul>
             </div>
-            <div class="tag-row">
-              <span class="tag">L0–L3 分级审批</span>
-              <span class="tag">零硬删护栏</span>
-              <span class="tag">brew / winget</span>
+            <div class="progress-wrap">
+              <div class="progress-meta">
+                <span data-i18n="status_label">发放状态</span>
+                <span data-i18n="status_open">持续开放</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill progress-fill-muted"></div></div>
             </div>
           </article>
+        </div>
 
-          <article class="bento-card bento-span-7">
-            <div>
-              <div class="bento-top">
-                <div class="bento-icon-box" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="7" cy="7" r="3" />
-                    <circle cx="17" cy="7" r="3" />
-                    <circle cx="12" cy="17" r="3" />
-                    <path d="M9.6 8.6 14.4 8.6M8.5 9.6l2.3 4.8M15.5 9.6l-2.3 4.8" />
-                  </svg>
+        <div class="universal-strip">
+          <div class="universal-tags">
+            <span class="u-tag" data-i18n="u_tag_1">全员：内测用户称号</span>
+            <span class="u-tag" data-i18n="u_tag_2">全员：未来正式版 7 折</span>
+          </div>
+          <div class="u-rule" data-i18n="u_rule">防刷说明：系统校验设备唯一指纹与网络 IP，每台设备与每个 IP 仅限注册 1 个内测账号；实际 Token 消耗以对应模型倍率为准。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Registration Form -->
+    <section class="section" id="register">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow">PRE-REGISTRATION</div>
+            <h2 class="section-title" data-i18n="reg_title">立即完成内测预注册</h2>
+            <p class="section-desc" data-i18n="reg_desc">通过邮箱验证码 30 秒完成建号，桌面端与手机端共用同一 JarvisHub 账号与积分余额。</p>
+          </div>
+        </div>
+
+        <div class="reg-layout">
+          <!-- Form / Receipt -->
+          <div class="card">
+            <form id="regForm" novalidate>
+              <div class="form-error" id="formError"></div>
+
+              <!-- Honeypot fields (must stay empty) -->
+              <input id="hp-website" name="website" type="text" class="hp-trap" tabindex="-1" autocomplete="off" aria-hidden="true" />
+              <input id="hp-field" name="hp_field" type="text" class="hp-trap" tabindex="-1" autocomplete="off" aria-hidden="true" />
+
+              <div class="form-group">
+                <label class="form-label" for="emailInput" data-i18n="lbl_email">邮箱地址</label>
+                <div class="input-row">
+                  <input id="emailInput" class="input" type="email" placeholder="you@example.com" autocomplete="email" />
+                  <button type="button" class="btn btn-secondary" id="sendOtpBtn" data-i18n="btn_otp">获取验证码</button>
                 </div>
-                <span class="bento-index">04</span>
               </div>
-              <h3 class="bento-title">JME 记忆与未来演进</h3>
-              <p class="bento-desc">
-                跨端持久记忆同步，桌面端即将开放 MCP/Skill 插件市场。内置双模 JME 记忆库与每日 SQLite 热备，持续扩展本地 Agent 协作生态。
-              </p>
+
+              <div class="form-group">
+                <label class="form-label" for="otpInput" data-i18n="lbl_otp">6 位邮箱验证码</label>
+                <input id="otpInput" class="input" type="text" inputmode="numeric" maxlength="6" placeholder="输入收到的 6 位数字验证码" />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="pwdInput" data-i18n="lbl_pwd">设置密码（至少 8 位）</label>
+                <input id="pwdInput" class="input" type="password" placeholder="至少 8 位字符，建议包含字母与数字" autocomplete="new-password" />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="nickInput" data-i18n="lbl_nick">昵称（选填）</label>
+                <input id="nickInput" class="input" type="text" maxlength="24" placeholder="例如：Marcus" />
+              </div>
+
+              <div id="turnstile-slot" class="turnstile-slot"></div>
+
+              <button type="submit" class="btn btn-primary btn-block" id="submitBtn" data-i18n="btn_submit">立即预注册并领取内测权益</button>
+            </form>
+
+            <!-- Success Receipt -->
+            <div class="receipt" id="receiptCard">
+              <div class="receipt-head">
+                <div>
+                  <div class="receipt-eyebrow" data-i18n="rec_done">预注册成功 · 权益已到账</div>
+                  <div class="receipt-rank" id="recRank">第 #1 位内测用户</div>
+                </div>
+                <span class="u-tag" data-i18n="rec_badge">内测用户</span>
+              </div>
+
+              <div class="receipt-grid">
+                <div class="receipt-cell">
+                  <span data-i18n="rec_email_k">注册邮箱</span>
+                  <strong id="recEmail">—</strong>
+                </div>
+                <div class="receipt-cell">
+                  <span data-i18n="rec_credits_k">已到账积分</span>
+                  <strong id="recCredits">200 积分</strong>
+                </div>
+                <div class="receipt-cell">
+                  <span data-i18n="rec_model_k">专属赠送模型</span>
+                  <strong id="recModel">GPT-6.3 Astra</strong>
+                </div>
+                <div class="receipt-cell">
+                  <span data-i18n="rec_disc_k">正式版权益</span>
+                  <strong data-i18n="rec_disc_v">内测称号 · 永久 7 折</strong>
+                </div>
+              </div>
+
+              <div class="receipt-note" id="recFpNote" data-i18n="rec_fp_note">
+                已绑定设备指纹哈希与当前网络，2027 年 1 月 11 日内测上线后可直接登录四端客户端使用。欢迎加入官方 QQ 交流群 678591767 获取最新内测包与更新通知。
+              </div>
+
+              <button type="button" class="btn btn-secondary btn-block" id="resetFormBtn" data-i18n="btn_reset">返回注册表单</button>
             </div>
-            <div class="tag-row">
-              <span class="tag">双模 JME 记忆库</span>
-              <span class="tag">多端增量同步</span>
-              <span class="tag">MCP / Skill 即将开放</span>
+          </div>
+
+          <!-- Right Side: Rules & Security -->
+          <div class="card">
+            <div class="section-eyebrow rules-eyebrow">FAIRNESS &amp; SECURITY</div>
+            <h3 class="rules-title" data-i18n="rules_title">防刷与安全机制</h3>
+            <div class="rule-list">
+              <div class="rule-item">
+                <h4 data-i18n="r1_t">单设备 + 单 IP 严格限注 1 个</h4>
+                <p data-i18n="r1_p">注册时自动生成浏览器设备指纹并在服务端以加盐哈希记录网络 IP，杜绝批量注册机与多开薅羊毛。</p>
+              </div>
+              <div class="rule-item">
+                <h4 data-i18n="r2_t">Turnstile 人机验证 + 接码邮箱拦截</h4>
+                <p data-i18n="r2_p">集成 Cloudflare Turnstile 服务端验签，自动拦截一次性临时邮箱及 +alias 别名分身。</p>
+              </div>
+              <div class="rule-item">
+                <h4 data-i18n="r3_t">原子顺序号，名次公开透明</h4>
+                <p data-i18n="r3_p">前 20 名与第 21–100 名由数据库唯一序列号原子锁定，注册完成立即显示你的专属编号与权益。</p>
+              </div>
+              <div class="rule-item">
+                <h4 data-i18n="r4_t">本机设备指纹状态</h4>
+                <p id="fpPreview" class="fp-preview">生成中...</p>
+              </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Latest Features -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow">LATEST CAPABILITIES · v3.2.x – v4.0 PREVIEW</div>
+            <h2 class="section-title" data-i18n="feat_title">最新上线功能</h2>
+            <p class="section-desc" data-i18n="feat_desc">开源客户端 + 轻量云端中枢，兼顾开箱即用与彻底可控的本地执行。</p>
+          </div>
+          <div class="filter-tabs" role="tablist" aria-label="功能分类筛选">
+            <button type="button" class="filter-tab active" data-filter="all" data-i18n="ft_all">全部</button>
+            <button type="button" class="filter-tab" data-filter="desktop" data-i18n="ft_desktop">桌面端</button>
+            <button type="button" class="filter-tab" data-filter="mobile" data-i18n="ft_mobile">移动端</button>
+            <button type="button" class="filter-tab" data-filter="cloud" data-i18n="ft_cloud">云端与安全</button>
+          </div>
+        </div>
+        <div class="features-grid">
+          <div class="feature-card" data-cat="desktop">
+            <div class="feature-top">
+              <span class="feature-num">01</span>
+              <span class="feature-tag new-tag">v3.2.2 · NEW</span>
+            </div>
+            <h3 data-i18n="f1_t">桌面端 Codex 工作台</h3>
+            <p data-i18n="f1_p">深度融合官方 Apache-2.0 Codex Sidecar 引擎与系统原生沙盒，支持长耗时流式代码修改、多轮任务执行与 L0–L3 分级审批护栏。</p>
+          </div>
+          <div class="feature-card" data-cat="desktop">
+            <div class="feature-top">
+              <span class="feature-num">02</span>
+              <span class="feature-tag new-tag">v3.2.x · NEW</span>
+            </div>
+            <h3 data-i18n="f2_t">即搜索 × 文件管理融合</h3>
+            <p data-i18n="f2_p">毫秒级定位桌面、下载及微信/企微文件，右侧抽屉直出代码/文本/图片预览，支持 Dry-Run 批量归类与一键撤销，删除仅入系统废纸篓。</p>
+          </div>
+          <div class="feature-card" data-cat="desktop">
+            <div class="feature-top">
+              <span class="feature-num">03</span>
+              <span class="feature-tag">SKILLS</span>
+            </div>
+            <h3 data-i18n="f3_t">内置 4 套开源效率 Skills</h3>
+            <p data-i18n="f3_p">首批内置下载目录整理、周报摘要、Git Diff 安全审计、表格日志汇总 4 套插件技能，支持可视化开关持久化与本地工作流扩展。</p>
+          </div>
+          <div class="feature-card" data-cat="mobile">
+            <div class="feature-top">
+              <span class="feature-num">04</span>
+              <span class="feature-tag new-tag">BRIDGE</span>
+            </div>
+            <h3 data-i18n="f4_t">手机远程控电脑</h3>
+            <p data-i18n="f4_p">Android 与 iOS 手机端均可连接桌面端工作台，远程检索电脑文件、下发指令调度桌面端 Codex 并在审批确认后实时回传执行结果。</p>
+          </div>
+          <div class="feature-card" data-cat="mobile">
+            <div class="feature-top">
+              <span class="feature-num">05</span>
+              <span class="feature-tag">v4.0 PREP</span>
+            </div>
+            <h3 data-i18n="f5_t">Android 原生沙盒基座</h3>
+            <p data-i18n="f5_p">主 App 保持纯 Apache-2.0 轻量合规，已完成 Android 原生沙盒前台服务、跨进程桥接接口与双架构（Debug/Release）自动化构建流水线。</p>
+          </div>
+          <div class="feature-card" data-cat="cloud">
+            <div class="feature-top">
+              <span class="feature-num">06</span>
+              <span class="feature-tag">JARVISHUB</span>
+            </div>
+            <h3 data-i18n="f6_t">云端额度 &amp; BYOK 双轨中枢</h3>
+            <p data-i18n="f6_p">既可开箱即用 JarvisHub 统一账号、跨端云同步与积分池，也可随时切换自带 API Key 或本地模型，全链路 Turnstile 与防刷安全加固。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Development Timeline -->
+    <section class="section" id="timeline">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow">DEVELOPMENT HISTORY</div>
+            <h2 class="section-title" data-i18n="tl_title">开发历程与关键时间线</h2>
+            <p class="section-desc" data-i18n="tl_desc">从底层架构奠基、四端发布到内测前夕的每一次真实迭代记录。</p>
+          </div>
+        </div>
+
+        <div class="timeline">
+          <article class="timeline-item done">
+            <span class="timeline-dot" aria-hidden="true"></span>
+            <div class="timeline-head">
+              <span class="timeline-date">2026.11.21 – 2026.11.25</span>
+              <span class="timeline-badge" data-i18n="tl_b_done">已完成</span>
+            </div>
+            <h3 data-i18n="tl1_t">v2.0 架构奠基 &amp; JarvisMind 1.0 开源</h3>
+            <p data-i18n="tl1_p">确立全端纯黑白极简设计语言；正式开源 MIT 协议 AI 记忆引擎 JarvisMind 1.0（含 MCP Server 与插件体系）；完成 PC Bridge 跨端通信原型与 Phase 4 安全闭环。</p>
+          </article>
+
+          <article class="timeline-item done">
+            <span class="timeline-dot" aria-hidden="true"></span>
+            <div class="timeline-head">
+              <span class="timeline-date">2026.12.03 – 2026.12.08</span>
+              <span class="timeline-badge" data-i18n="tl_b_done">已完成</span>
+            </div>
+            <h3 data-i18n="tl2_t">v3.0 桌面指令中心 &amp; JarvisHub 云端雏形</h3>
+            <p data-i18n="tl2_p">完成 macOS / Windows 桌面端（Tauri 2 + Python FastAPI 本地守护进程）重构，上线本地 AI Tool-Use、多模型费用看板与媒体工作流，并启动跨端统一账号中枢研发。</p>
+          </article>
+
+          <article class="timeline-item done">
+            <span class="timeline-dot" aria-hidden="true"></span>
+            <div class="timeline-head">
+              <span class="timeline-date">2026.12.14 – 2026.12.15</span>
+              <span class="timeline-badge" data-i18n="tl_b_done">已完成</span>
+            </div>
+            <h3 data-i18n="tl3_t">v3.1.0 四端正式版发布 &amp; 即搜索引擎立项</h3>
+            <p data-i18n="tl3_p">JarvisAI v3.1.0 正式覆盖 macOS、Windows、Android、iOS 四端，官网 trumpcard.cn 上线；同步落地本地毫秒级「即搜索」文件索引原型。</p>
+          </article>
+
+          <article class="timeline-item done">
+            <span class="timeline-dot" aria-hidden="true"></span>
+            <div class="timeline-head">
+              <span class="timeline-date">2026.12.25 – 2026.12.27</span>
+              <span class="timeline-badge" data-i18n="tl_b_latest">最新版本</span>
+            </div>
+            <h3 data-i18n="tl4_t">v3.2.x / v4.0 预览：Codex 融合、即搜索文件管理与预注册上线</h3>
+            <p data-i18n="tl4_p">桌面端深度融合官方 Codex Sidecar 引擎、4 套内置 Skills 与「即搜索 × 文件管理」安全闭环；移动端上线远程控桌面端与 Android 沙盒基座；JarvisHub 生产环境（api.trumpcard.cn）与三档限量内测预注册系统全面就绪。</p>
+          </article>
+
+          <article class="timeline-item milestone-launch">
+            <span class="timeline-dot" aria-hidden="true"></span>
+            <div class="timeline-head">
+              <span class="timeline-date">2027.01.11</span>
+              <span class="timeline-badge" data-i18n="tl_b_launch">内测正式上线</span>
+            </div>
+            <h3 data-i18n="tl5_t">JarvisAI 限量内测全端开启</h3>
+            <p data-i18n="tl5_p">2027 年 1 月 11 日正式开服。所有预注册用户直接登录四端客户端，即刻启用已到账的 100–200 积分、专属模型体验权益（GPT-6.3 Astra / deepseek4.1flash1210）与「内测用户」身份标识。</p>
           </article>
         </div>
       </div>
     </section>
 
-    <section id="download" class="section">
+    <!-- Future Roadmap -->
+    <section class="section" id="roadmap">
       <div class="container">
-        <div class="section-header">
+        <div class="section-head">
           <div>
-            <span class="section-eyebrow">Release v3.1.0</span>
-            <h2 class="section-title">四端下载</h2>
-            <p class="section-desc">自动检测当前操作系统并高亮对应安装包，所有桌面与移动端客户端均为 Apache-2.0 开源构建。</p>
+            <div class="section-eyebrow">FUTURE ROADMAP</div>
+            <h2 class="section-title" data-i18n="rm_title">未来将实现的功能</h2>
+            <p class="section-desc" data-i18n="rm_desc">内测开启后持续演进，围绕「随身可编程、越用越懂你、多端无感协同」三大方向推进。</p>
           </div>
-          <a class="section-link mono" href="https://github.com/marcuslong0618/JarvisAI-public/releases/tag/v3.1.0" target="_blank" rel="noopener noreferrer">
-            <span>GitHub Release v3.1.0</span>
-            <span aria-hidden="true">→</span>
-          </a>
         </div>
 
-        <div class="download-grid">
-          <article class="download-card" data-os="windows">
-            <div>
-              <div class="download-head">
-                <div class="os-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M3 5.5 10.5 4.4v7.1H3V5.5Zm8.5-1.2L21 3v8.5h-9.5V4.3ZM3 12.5h7.5v7.1L3 18.5v-6Zm8.5 0H21V21l-9.5-1.3v-7.2Z" />
-                  </svg>
-                </div>
-                <span class="os-badge">当前系统推荐</span>
-              </div>
-              <h3 class="os-name">Windows</h3>
-              <p class="os-meta">Windows 10 / 11 (x64) · NSIS 安装包</p>
-              <p class="os-filename">Jarvis-Desktop-v3.1.0-Windows-x64-setup.exe</p>
+        <div class="roadmap-grid">
+          <article class="roadmap-card">
+            <div class="roadmap-top">
+              <span class="roadmap-phase">2027 Q1 · PHASE 2</span>
+              <span class="roadmap-status" data-i18n="rm_s_dev">开发中</span>
             </div>
-            <a
-              class="download-btn"
-              href="https://github.com/marcuslong0618/JarvisAI-public/releases/download/v3.1.0/Jarvis-Desktop-v3.1.0-Windows-x64-setup.exe"
-              rel="noopener noreferrer"
-            >
-              <span>下载 .exe</span>
-              <span aria-hidden="true">↓</span>
-            </a>
+            <h3 data-i18n="rm1_t">Android 独立 Mini-Linux 随身编程插件</h3>
+            <p data-i18n="rm1_p">推出完全独立的开源隔离插件 APK，内置轻量 Alpine Linux 与 PRoot 沙盒，自动配置国内高速镜像，一键安装 Python / Node.js / Git，无需依赖电脑即可在手机本地跑代码与脚本。</p>
           </article>
 
-          <article class="download-card" data-os="macos">
-            <div>
-              <div class="download-head">
-                <div class="os-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M16.4 12.7c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3-1.6-1.3-.1-2.5.8-3.1.8-.7 0-1.7-.7-2.8-.7-1.4 0-2.7.8-3.5 2.1-1.5 2.6-.4 6.4 1.1 8.5.7 1 1.5 2.2 2.6 2.1 1.1 0 1.5-.7 2.8-.7 1.3 0 1.6.7 2.8.7 1.2 0 1.9-1 2.6-2.1.8-1.2 1.1-2.3 1.2-2.4-.1 0-2.5-1-2.5-3.5Zm-2.1-6.2c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 1.9-.5 2.5-1.2Z" />
-                  </svg>
-                </div>
-                <span class="os-badge">当前系统推荐</span>
-              </div>
-              <h3 class="os-name">macOS</h3>
-              <p class="os-meta">macOS 原生应用 · Universal / Apple Silicon</p>
-              <p class="os-filename">Jarvis-Desktop-v3.1.0-macOS.zip</p>
+          <article class="roadmap-card">
+            <div class="roadmap-top">
+              <span class="roadmap-phase">2027 Q1</span>
+              <span class="roadmap-status" data-i18n="rm_s_design">架构设计中</span>
             </div>
-            <a
-              class="download-btn"
-              href="https://github.com/marcuslong0618/JarvisAI-public/releases/download/v3.1.0/Jarvis-Desktop-v3.1.0-macOS.zip"
-              rel="noopener noreferrer"
-            >
-              <span>下载 .zip</span>
-              <span aria-hidden="true">↓</span>
-            </a>
+            <h3 data-i18n="rm2_t">JarvisMind 主动记忆引擎深度融合</h3>
+            <p data-i18n="rm2_p">对话结束后后台异步智能提取个人偏好、项目上下文与关键决策，通过四路门控（忽略 / 新增 / 更新 / 强化）自动沉淀跨端长期记忆，支持本地与云端双模式记忆提取。</p>
           </article>
 
-          <article class="download-card" data-os="android">
-            <div>
-              <div class="download-head">
-                <div class="os-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M5 10v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7H5Z" />
-                    <path d="M7.5 10a4.5 4.5 0 0 1 9 0" />
-                    <path d="M8.5 5 7 3.2M15.5 5 17 3.2" />
-                  </svg>
-                </div>
-                <span class="os-badge">当前系统推荐</span>
-              </div>
-              <h3 class="os-name">Android</h3>
-              <p class="os-meta">Android 8.0+ · 即装即用安装包</p>
-              <p class="os-filename">JarvisAI-3.1.0-android.apk</p>
+          <article class="roadmap-card">
+            <div class="roadmap-top">
+              <span class="roadmap-phase">2027 Q1 – Q2</span>
+              <span class="roadmap-status" data-i18n="rm_s_plan">规划中</span>
             </div>
-            <a
-              class="download-btn"
-              href="https://github.com/marcuslong0618/JarvisAI-public/releases/download/v3.1.0/JarvisAI-3.1.0-android.apk"
-              rel="noopener noreferrer"
-            >
-              <span>下载 .apk</span>
-              <span aria-hidden="true">↓</span>
-            </a>
+            <h3 data-i18n="rm3_t">跨网安全中继与多节点远程协同</h3>
+            <p data-i18n="rm3_p">在现有局域网直连基础上升级端到端加密公网中继，出门在外也能用手机安全唤醒并调度家中或办公室的多台电脑，随时查看进度、审批高危操作与接收产物。</p>
           </article>
 
-          <article class="download-card" data-os="ios">
-            <div>
-              <div class="download-head">
-                <div class="os-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
-                    <line x1="10.5" y1="5.5" x2="13.5" y2="5.5" />
-                    <circle cx="12" cy="18.2" r="0.7" fill="currentColor" stroke="none" />
-                  </svg>
-                </div>
-                <span class="os-badge">当前系统推荐</span>
-              </div>
-              <h3 class="os-name">iOS</h3>
-              <p class="os-meta">iOS 15+ · 未签名包（支持自签安装）</p>
-              <p class="os-filename">JarvisAI-3.1.0-unsigned.ipa</p>
+          <article class="roadmap-card">
+            <div class="roadmap-top">
+              <span class="roadmap-phase">2027 Q2+</span>
+              <span class="roadmap-status" data-i18n="rm_s_plan">规划中</span>
             </div>
-            <a
-              class="download-btn"
-              href="https://github.com/marcuslong0618/JarvisAI-public/releases/download/v3.1.0/JarvisAI-3.1.0-unsigned.ipa"
-              rel="noopener noreferrer"
-            >
-              <span>下载 .ipa</span>
-              <span aria-hidden="true">↓</span>
-            </a>
+            <h3 data-i18n="rm4_t">开放 Skills 生态与自动化定时工作流</h3>
+            <p data-i18n="rm4_p">上线社区 Skills 与 MCP 工具商店，支持自然语言创建定时巡检、文档汇总与跨端通知任务；同步面向所有内测用户兑现正式版永久 7 折权益。</p>
           </article>
         </div>
+      </div>
+    </section>
 
-        <div class="checksum-bar">
-          <div class="checksum-info">
-            <span class="checksum-title">发布包完整性校验（SHA-256）</span>
-            <span class="checksum-desc">下载安装包后，建议对照官方发布的 SHA-256 摘要文件核验文件哈希，确保二进制产物未被篡改。</span>
+    <!-- Downloads -->
+    <section class="section section-no-border" id="downloads">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow">MULTI-PLATFORM</div>
+            <h2 class="section-title" data-i18n="dl_title">四端客户端（Apache-2.0 开源）</h2>
+            <p class="section-desc" data-i18n="dl_desc">预注册账号将在 2027 年 1 月 11 日正式内测上线后全端通用。</p>
           </div>
-          <a
-            class="checksum-link"
-            href="https://github.com/marcuslong0618/JarvisAI-public/releases/download/v3.1.0/SHA256SUMS.txt"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <span>SHA256SUMS.txt</span>
-            <span aria-hidden="true">↗</span>
-          </a>
+        </div>
+        <div class="dl-grid">
+          <div class="dl-card">
+            <div>
+              <h4>macOS · v3.2.2</h4>
+              <p data-i18n="dl_mac_p">最新内测版 · Tauri 2 + Codex + 即搜索</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm dl-btn" data-platform="macOS v3.2.2" data-i18n="dl_btn">查看说明</button>
+          </div>
+          <div class="dl-card">
+            <div>
+              <h4>Windows · v3.2.2</h4>
+              <p data-i18n="dl_win_p">最新内测版 · x64 安装包 + 文件管理</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm dl-btn" data-platform="Windows v3.2.2" data-i18n="dl_btn">查看说明</button>
+          </div>
+          <div class="dl-card">
+            <div>
+              <h4>Android · v4.0 Preview</h4>
+              <p data-i18n="dl_and_p">主力版本 · 远程控电脑 &amp; 沙盒基座</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm dl-btn" data-platform="Android v4.0 Preview" data-i18n="dl_btn">查看说明</button>
+          </div>
+          <div class="dl-card">
+            <div>
+              <h4>iOS · v3.2+ 轻量版</h4>
+              <p data-i18n="dl_ios_p">轻量客户端 · 远程控桌面端与云同步</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm dl-btn" data-platform="iOS v3.2+" data-i18n="dl_btn">查看说明</button>
+          </div>
+        </div>
+
+        <div class="community-bar" id="community">
+          <div class="community-info">
+            <h4 data-i18n="qq_title">加入 JarvisAI 官方 QQ 交流群</h4>
+            <p data-i18n="qq_desc">第一时间获取 2027 年 1 月 11 日内测安装包、版本更新日志、问题反馈与开发者直接交流。</p>
+          </div>
+          <div class="community-actions">
+            <span class="qq-num-pill">QQ 群：678591767</span>
+            <button type="button" class="btn btn-primary btn-sm copy-qq-btn" data-i18n="qq_copy_btn">复制群号</button>
+          </div>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="container">
-      <div class="footer-top">
-        <div class="footer-brand-block">
-          <a class="brand" href="#top">
-            <svg class="brand-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-              <rect x="2" y="2" width="60" height="60" rx="14" fill="#000000" stroke="#26262A" stroke-width="2.5" />
-              <path d="M22 18H42V24H37V37.5C37 43.299 32.299 48 26.5 48H21V42H26.2C28.851 42 31 39.851 31 37.2V24H22V18Z" fill="#FFFFFF" />
-            </svg>
-            <span>JarvisAI</span>
-          </a>
-          <p class="footer-tagline">本地优先的跨端个人 AI 中枢 · trumpcard.cn</p>
-        </div>
-
-        <nav class="footer-links" aria-label="页脚链接">
-          <a class="footer-link" href="https://github.com/marcuslong0618/JarvisAI-public/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0 开源协议</a>
-          <a class="footer-link" href="https://github.com/marcuslong0618/JarvisAI-public/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">隐私政策</a>
-          <a class="footer-link" href="https://github.com/marcuslong0618/JarvisAI-public" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
-          <a class="footer-link" href="https://github.com/marcuslong0618/JarvisAI-public/discussions" target="_blank" rel="noopener noreferrer">社区讨论</a>
-        </nav>
-      </div>
-
-      <div class="footer-bottom">
-        <span>© 2026 JarvisAI · trumpcard.cn · 客户端基于 Apache-2.0 协议开源</span>
-        <span class="footer-community">官方交流群：筹备中（即将开放微信 / Discord 交流群，敬请期待）</span>
-      </div>
+  <footer>
+    <div class="container footer-inner">
+      <span>© 2026–2027 JarvisAI · trumpcard.cn</span>
+      <span>Apache-2.0 Open-Core · QQ 交流群 678591767</span>
     </div>
   </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

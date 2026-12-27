@@ -1,35 +1,428 @@
 (function () {
   "use strict";
 
-  var RELEASE_BASE = "https://github.com/marcuslong0618/JarvisAI-public/releases/download/v3.1.0/";
-  var MIN_SUBMIT_MS = 1500;
-  var pageLoadedAt = Date.now();
   var runtimeConfig = window.JARVIS_CONFIG || {};
+  var API_BASE = String(runtimeConfig.API_BASE || "https://api.trumpcard.cn").replace(/\/+$/, "");
   var TURNSTILE_SITE_KEY = String(runtimeConfig.TURNSTILE_SITE_KEY || "").trim();
-  var turnstileWidgetId = null;
-  var turnstileToken = "";
+
+  var state = {
+    lang: "zh",
+    totalRegistered: 0,
+    tier1Remaining: 20,
+    tier2Remaining: 80,
+    otpCooldown: 0,
+    otpTimer: null,
+    turnstileWidgetId: null,
+    turnstileToken: "",
+    deviceFingerprint: ""
+  };
+
+  var i18n = {
+    zh: {
+      nav_perks: "预注册福利",
+      nav_register: "立即预注册",
+      nav_features: "最新功能",
+      nav_timeline: "开发历程",
+      nav_roadmap: "未来规划",
+      nav_downloads: "四端下载",
+      nav_cta: "抢占内测名额",
+      hero_pill: "最新版本：桌面端 v3.2.2 · 移动端 v4.0 预览 · 2027 年 1 月 11 日正式开启内测",
+      hero_title: "开源跨端个人 AI 中枢",
+      hero_sub: "内测上线时间已定档 <strong>2027 年 1 月 11 日</strong>。现在参与预注册，前 100 名最高立送 <strong>200 积分（约合 1,000 万 Token）</strong> 与稀缺旗舰模型体验权益；全员尊享 <strong>内测用户称号</strong> 及 <strong>未来正式版 7 折折扣</strong>。",
+      cd_label: "内测正式上线：<strong>2027-01-11 00:00 (UTC+8)</strong>",
+      rec_fp_note: "已绑定设备指纹哈希与当前网络，2027 年 1 月 11 日内测上线后可直接登录四端客户端使用。欢迎加入官方 QQ 交流群 678591767 获取最新内测包与更新通知。",
+      hero_btn_primary: "立即预注册 · 领 200 积分 →",
+      hero_btn_secondary: "查看三档内测福利",
+      meta_1: "Apache-2.0 客户端全开源",
+      meta_2: "最新 v3.2.2 桌面端 · v4.0 移动端",
+      meta_qq: "官方 QQ 交流群：678591767（点击复制）",
+      meta_3: "单设备与单 IP 限注 1 个账号",
+      stat_total_label: "当前已预注册",
+      unit_people: "位内测用户",
+      stat_total_note: "实时按名次原子锁定",
+      stat_t1_label: "第 1–20 名 · 首发席位",
+      stat_t1_unit: "/ 20 剩余",
+      stat_t2_label: "第 21–100 名 · 先锋席位",
+      stat_t2_unit: "/ 80 剩余",
+      stat_all_label: "全员共享权益",
+      stat_all_val: "7 折 <small>正式版</small>",
+      stat_all_note: "专属「内测用户」称号",
+      perks_title: "三档限时预注册福利",
+      perks_desc: "按服务端原子顺序号自动判定名次，积分注册即刻到账，名额先到先得。",
+      perks_jump: "去锁定我的名次 ↓",
+      t1_badge: "首发限量",
+      t2_badge: "早期先锋",
+      t3_badge: "公测储备",
+      unit_credits: "积分",
+      t1_eq: "约合 1,000 万 Token 免费额度",
+      t2_eq: "约合 1,000 万 Token 免费额度",
+      t3_eq: "约合 500 万 Token 免费额度",
+      gift_model: "专属赠送模型体验",
+      gift_model_3: "可用模型",
+      t3_model_v: "云端标准模型池 + BYOK",
+      perk_badge: "专属「内测用户」身份称号",
+      perk_discount: "未来正式版永久 7 折折扣",
+      perk_priority: "优先体验四端公测新版本",
+      perk_sync: "支持桌面端与移动端云同步",
+      perk_open: "公测期间不限名额持续发放",
+      remaining_label: "剩余席位",
+      status_label: "发放状态",
+      status_open: "持续开放",
+      u_tag_1: "全员：内测用户称号",
+      u_tag_2: "全员：未来正式版 7 折",
+      u_rule: "防刷说明：系统校验设备唯一指纹与网络 IP，每台设备与每个 IP 仅限注册 1 个内测账号；实际 Token 消耗以对应模型倍率为准。",
+      reg_title: "立即完成内测预注册",
+      reg_desc: "通过邮箱验证码 30 秒完成建号，桌面端与手机端共用同一 JarvisHub 账号与积分余额。",
+      lbl_email: "邮箱地址",
+      btn_otp: "获取验证码",
+      lbl_otp: "6 位邮箱验证码",
+      lbl_pwd: "设置密码（至少 8 位）",
+      lbl_nick: "昵称（选填）",
+      btn_submit: "立即预注册并领取内测权益",
+      btn_submitting: "正在提交注册...",
+      rec_done: "预注册成功 · 权益已到账",
+      rec_badge: "内测用户",
+      rec_email_k: "注册邮箱",
+      rec_credits_k: "已到账积分",
+      rec_model_k: "专属赠送模型",
+      rec_disc_k: "正式版权益",
+      rec_disc_v: "内测称号 · 永久 7 折",
+      btn_reset: "返回注册表单",
+      rules_title: "防刷与安全机制",
+      r1_t: "单设备 + 单 IP 严格限注 1 个",
+      r1_p: "注册时自动生成浏览器设备指纹并在服务端以加盐哈希记录网络 IP，杜绝批量注册机与多开薅羊毛。",
+      r2_t: "Turnstile 人机验证 + 接码邮箱拦截",
+      r2_p: "集成 Cloudflare Turnstile 服务端验签，自动拦截一次性临时邮箱及 +alias 别名分身。",
+      r3_t: "原子顺序号，名次公开透明",
+      r3_p: "前 20 名与第 21–100 名由数据库唯一序列号原子锁定，注册完成立即显示你的专属编号与权益。",
+      r4_t: "本机设备指纹状态",
+      feat_title: "最新上线功能",
+      feat_desc: "开源客户端 + 轻量云端中枢，兼顾开箱即用与彻底可控的本地执行。",
+      ft_all: "全部",
+      ft_desktop: "桌面端",
+      ft_mobile: "移动端",
+      ft_cloud: "云端与安全",
+      f1_t: "桌面端 Codex 工作台",
+      f1_p: "深度融合官方 Apache-2.0 Codex Sidecar 引擎与系统原生沙盒，支持长耗时流式代码修改、多轮任务执行与 L0–L3 分级审批护栏。",
+      f2_t: "即搜索 × 文件管理融合",
+      f2_p: "毫秒级定位桌面、下载及微信/企微文件，右侧抽屉直出代码/文本/图片预览，支持 Dry-Run 批量归类与一键撤销，删除仅入系统废纸篓。",
+      f3_t: "内置 4 套开源效率 Skills",
+      f3_p: "首批内置下载目录整理、周报摘要、Git Diff 安全审计、表格日志汇总 4 套插件技能，支持可视化开关持久化与本地工作流扩展。",
+      f4_t: "手机远程控电脑",
+      f4_p: "Android 与 iOS 手机端均可连接桌面端工作台，远程检索电脑文件、下发指令调度桌面端 Codex 并在审批确认后实时回传执行结果。",
+      f5_t: "Android 原生沙盒基座",
+      f5_p: "主 App 保持纯 Apache-2.0 轻量合规，已完成 Android 原生沙盒前台服务、跨进程桥接接口与双架构（Debug/Release）自动化构建流水线。",
+      f6_t: "云端额度 & BYOK 双轨中枢",
+      f6_p: "既可开箱即用 JarvisHub 统一账号、跨端云同步与积分池，也可随时切换自带 API Key 或本地模型，全链路 Turnstile 与防刷安全加固。",
+      tl_title: "开发历程与关键时间线",
+      tl_desc: "从底层架构奠基、四端发布到内测前夕的每一次真实迭代记录。",
+      tl_b_done: "已完成",
+      tl_b_latest: "最新版本",
+      tl_b_launch: "内测正式上线",
+      tl1_t: "v2.0 架构奠基 & JarvisMind 1.0 开源",
+      tl1_p: "确立全端纯黑白极简设计语言；正式开源 MIT 协议 AI 记忆引擎 JarvisMind 1.0（含 MCP Server 与插件体系）；完成 PC Bridge 跨端通信原型与 Phase 4 安全闭环。",
+      tl2_t: "v3.0 桌面指令中心 & JarvisHub 云端雏形",
+      tl2_p: "完成 macOS / Windows 桌面端（Tauri 2 + Python FastAPI 本地守护进程）重构，上线本地 AI Tool-Use、多模型费用看板与媒体工作流，并启动跨端统一账号中枢研发。",
+      tl3_t: "v3.1.0 四端正式版发布 & 即搜索引擎立项",
+      tl3_p: "JarvisAI v3.1.0 正式覆盖 macOS、Windows、Android、iOS 四端，官网 trumpcard.cn 上线；同步落地本地毫秒级「即搜索」文件索引原型。",
+      tl4_t: "v3.2.x / v4.0 预览：Codex 融合、即搜索文件管理与预注册上线",
+      tl4_p: "桌面端深度融合官方 Codex Sidecar 引擎、4 套内置 Skills 与「即搜索 × 文件管理」安全闭环；移动端上线远程控桌面端与 Android 沙盒基座；JarvisHub 生产环境（api.trumpcard.cn）与三档限量内测预注册系统全面就绪。",
+      tl5_t: "JarvisAI 限量内测全端开启",
+      tl5_p: "2027 年 1 月 11 日正式开服。所有预注册用户直接登录四端客户端，即刻启用已到账的 100–200 积分、专属模型体验权益（GPT-6.3 Astra / deepseek4.1flash1210）与「内测用户」身份标识。",
+      rm_title: "未来将实现的功能",
+      rm_desc: "内测开启后持续演进，围绕「随身可编程、越用越懂你、多端无感协同」三大方向推进。",
+      rm_s_dev: "开发中",
+      rm_s_design: "架构设计中",
+      rm_s_plan: "规划中",
+      rm1_t: "Android 独立 Mini-Linux 随身编程插件",
+      rm1_p: "推出完全独立的开源隔离插件 APK，内置轻量 Alpine Linux 与 PRoot 沙盒，自动配置国内高速镜像，一键安装 Python / Node.js / Git，无需依赖电脑即可在手机本地跑代码与脚本。",
+      rm2_t: "JarvisMind 主动记忆引擎深度融合",
+      rm2_p: "对话结束后后台异步智能提取个人偏好、项目上下文与关键决策，通过四路门控（忽略 / 新增 / 更新 / 强化）自动沉淀跨端长期记忆，支持本地与云端双模式记忆提取。",
+      rm3_t: "跨网安全中继与多节点远程协同",
+      rm3_p: "在现有局域网直连基础上升级端到端加密公网中继，出门在外也能用手机安全唤醒并调度家中或办公室的多台电脑，随时查看进度、审批高危操作与接收产物。",
+      rm4_t: "开放 Skills 生态与自动化定时工作流",
+      rm4_p: "上线社区 Skills 与 MCP 工具商店，支持自然语言创建定时巡检、文档汇总与跨端通知任务；同步面向所有内测用户兑现正式版永久 7 折权益。",
+      dl_title: "四端客户端（Apache-2.0 开源）",
+      dl_desc: "预注册账号将在 2027 年 1 月 11 日正式内测上线后全端通用。",
+      dl_mac_p: "最新内测版 · Tauri 2 + Codex + 即搜索",
+      dl_win_p: "最新内测版 · x64 安装包 + 文件管理",
+      dl_and_p: "主力版本 · 远程控电脑 & 沙盒基座",
+      dl_ios_p: "轻量客户端 · 远程控桌面端与云同步",
+      dl_btn: "查看说明",
+      qq_title: "加入 JarvisAI 官方 QQ 交流群",
+      qq_desc: "第一时间获取 2027 年 1 月 11 日内测安装包、版本更新日志、问题反馈与开发者直接交流。",
+      qq_copy_btn: "复制群号"
+    },
+    en: {
+      nav_perks: "Perks",
+      nav_register: "Pre-Register",
+      nav_features: "Latest",
+      nav_timeline: "Timeline",
+      nav_roadmap: "Roadmap",
+      nav_downloads: "Downloads",
+      nav_cta: "Claim Beta Seat",
+      hero_pill: "Latest: Desktop v3.2.2 · Mobile v4.0 Preview · Beta Launches Jan 11, 2027",
+      hero_title: "Open-Source Cross-Platform AI Hub",
+      hero_sub: "Beta officially launches on <strong>Jan 11, 2027</strong>. Pre-register now for up to <strong>200 credits (~10M tokens)</strong> and exclusive model grants for the first 100 users, plus a <strong>Beta Member</strong> badge and <strong>30% off</strong> the official release.",
+      cd_label: "Beta Launch: <strong>2027-01-11 00:00 (UTC+8)</strong>",
+      rec_fp_note: "Device fingerprint and network verified. Sign in across all 4 platforms on Jan 11, 2027. Join our official QQ Group 678591767 for beta builds and updates.",
+      hero_btn_primary: "Pre-Register Now · Claim 200 Credits →",
+      hero_btn_secondary: "View 3-Tier Perks",
+      meta_1: "Apache-2.0 Open Client",
+      meta_2: "Latest Desktop v3.2.2 · Mobile v4.0",
+      meta_qq: "Official QQ Group: 678591767 (Copy)",
+      meta_3: "1 Account per Device & IP",
+      stat_total_label: "Pre-Registered",
+      unit_people: "Beta Users",
+      stat_total_note: "Locked atomically by rank",
+      stat_t1_label: "Rank #1–20 · Founders",
+      stat_t1_unit: "/ 20 left",
+      stat_t2_label: "Rank #21–100 · Pioneers",
+      stat_t2_unit: "/ 80 left",
+      stat_all_label: "For All Beta Users",
+      stat_all_val: "30% Off <small>Release</small>",
+      stat_all_note: "Exclusive Beta Member Badge",
+      perks_title: "Three-Tier Pre-Registration Perks",
+      perks_desc: "Assigned automatically by atomic server rank. Credits land immediately upon signup.",
+      perks_jump: "Lock My Rank ↓",
+      t1_badge: "First 20",
+      t2_badge: "Pioneers",
+      t3_badge: "Open Beta",
+      unit_credits: "Credits",
+      t1_eq: "Approx. 10M free tokens",
+      t2_eq: "Approx. 10M free tokens",
+      t3_eq: "Approx. 5M free tokens",
+      gift_model: "Exclusive Model Grant",
+      gift_model_3: "Available Models",
+      t3_model_v: "Standard Cloud Pool + BYOK",
+      perk_badge: "Exclusive \"Beta Member\" title",
+      perk_discount: "30% off future official release",
+      perk_priority: "Early access to 4-platform builds",
+      perk_sync: "Desktop & mobile cloud sync",
+      perk_open: "Open continuously during beta",
+      remaining_label: "Seats Left",
+      status_label: "Availability",
+      status_open: "Open",
+      u_tag_1: "All: Beta Member Title",
+      u_tag_2: "All: 30% Off Official Release",
+      u_rule: "Anti-abuse: Verified via unique device fingerprint and salted IP hash. Strictly 1 account per device & IP.",
+      reg_title: "Complete Pre-Registration",
+      reg_desc: "Verify your email in 30 seconds. One JarvisHub account works across desktop and mobile.",
+      lbl_email: "Email Address",
+      btn_otp: "Send Code",
+      lbl_otp: "6-Digit Email Code",
+      lbl_pwd: "Password (8+ chars)",
+      lbl_nick: "Nickname (Optional)",
+      btn_submit: "Pre-Register & Claim Perks",
+      btn_submitting: "Submitting...",
+      rec_done: "Pre-Registration Complete",
+      rec_badge: "Beta Member",
+      rec_email_k: "Email",
+      rec_credits_k: "Credits Granted",
+      rec_model_k: "Exclusive Model",
+      rec_disc_k: "Release Discount",
+      rec_disc_v: "Beta Title · 30% Off",
+      btn_reset: "Back to Form",
+      rules_title: "Anti-Bot & Fairness Controls",
+      r1_t: "1 Account per Device & IP",
+      r1_p: "Device fingerprint and salted IP hash are enforced atomically to prevent multi-account farming.",
+      r2_t: "Turnstile + Disposable Email Block",
+      r2_p: "Server-side Turnstile verification blocks bots, disposable email domains, and +alias duplicates.",
+      r3_t: "Atomic Rank Allocation",
+      r3_p: "Ranks #1–20 and #21–100 are locked via unique DB sequence and shown immediately after signup.",
+      r4_t: "Device Fingerprint",
+      feat_title: "Latest Features",
+      feat_desc: "Open-source client with lightweight cloud hub—instant setup with full local control.",
+      ft_all: "All",
+      ft_desktop: "Desktop",
+      ft_mobile: "Mobile",
+      ft_cloud: "Cloud & Security",
+      f1_t: "Desktop Codex Workbench",
+      f1_p: "Integrates the official Apache-2.0 Codex Sidecar engine with OS-native sandboxing, streaming code edits, and L0–L3 approval guardrails.",
+      f2_t: "Fast Search × File Manager",
+      f2_p: "Millisecond search across Desktop, Downloads, and WeChat/WeCom with inline preview, Dry-Run batch organize, Undo, and Trash-only deletion.",
+      f3_t: "4 Built-In Open-Source Skills",
+      f3_p: "Ships with Downloads Organizer, Weekly Report Digest, Git Diff Security Audit, and Table/Log Summary skills with persistent toggles.",
+      f4_t: "Remote Desktop Bridge",
+      f4_p: "Control your desktop workbench from Android or iOS—search PC files remotely and dispatch Codex tasks with mobile approval.",
+      f5_t: "Android Native Sandbox Foundation",
+      f5_p: "Keeps the main app pure Apache-2.0 while adding native foreground service, IPC bridge hooks, and automated dual-APK CI builds.",
+      f6_t: "Cloud Credits & BYOK Dual-Track",
+      f6_p: "Start with JarvisHub credits and cross-device sync out of the box, or switch anytime to your own API keys or local models.",
+      tl_title: "Development History & Timeline",
+      tl_desc: "Every real milestone from initial architecture and 4-platform launch to our Jan 11 Beta.",
+      tl_b_done: "Shipped",
+      tl_b_latest: "Latest",
+      tl_b_launch: "Beta Launch",
+      tl1_t: "v2.0 Architecture & JarvisMind 1.0 Open-Source",
+      tl1_p: "Established the monochrome minimalist UI, open-sourced JarvisMind 1.0 (MIT) with MCP Server & plugins, and completed the PC Bridge prototype.",
+      tl2_t: "v3.0 Desktop Command Center & JarvisHub Foundation",
+      tl2_p: "Rebuilt macOS/Windows desktop on Tauri 2 + FastAPI daemon with local Tool-Use, multi-model cost dashboard, and unified cloud auth.",
+      tl3_t: "v3.1.0 4-Platform Release & Fast Search Prototype",
+      tl3_p: "Launched JarvisAI v3.1.0 across macOS, Windows, Android, and iOS alongside trumpcard.cn and the millisecond Fast Search engine.",
+      tl4_t: "v3.2.x / v4.0 Preview: Codex Fusion, File Manager & Pre-Registration",
+      tl4_p: "Shipped Codex Sidecar, 4 built-in Skills, Fast Search × File Manager, Mobile Remote Bridge, Android sandbox foundation, and hardened pre-registration on api.trumpcard.cn.",
+      tl5_t: "JarvisAI Closed Beta Official Launch",
+      tl5_p: "Going live on Jan 11, 2027. Pre-registered members sign in immediately across all 4 platforms with 100–200 credits and exclusive model grants ready.",
+      rm_title: "Future Roadmap",
+      rm_desc: "Post-launch priorities focused on portable coding, proactive memory, and seamless multi-device orchestration.",
+      rm_s_dev: "In Progress",
+      rm_s_design: "In Design",
+      rm_s_plan: "Planned",
+      rm1_t: "Standalone Android Mini-Linux Plugin APK",
+      rm1_p: "Separate GPLv2-isolated plugin bundling Alpine Linux + PRoot with one-tap Python, Node.js, and Git setup for true on-device mobile coding.",
+      rm2_t: "JarvisMind Proactive Memory Fusion",
+      rm2_p: "Async post-chat extraction of preferences, projects, and decisions with 4-way gating (Ignore / Add / Update / Reinforce) across local and cloud extractors.",
+      rm3_t: "Encrypted Cross-Network Relay & Multi-Node Control",
+      rm3_p: "Upgrade LAN bridge to end-to-end encrypted relay so your phone can securely orchestrate multiple home or office desktops from anywhere.",
+      rm4_t: "Open Skills Marketplace & Scheduled Workflows",
+      rm4_p: "Community Skills & MCP directory, natural-language scheduled automations, and permanent 30% off official release pricing for all Beta Members.",
+      dl_title: "4-Platform Clients (Apache-2.0)",
+      dl_desc: "Your pre-registered account unlocks all 4 platforms when Beta launches on Jan 11, 2027.",
+      dl_mac_p: "Latest Beta · Tauri 2 + Codex + Fast Search",
+      dl_win_p: "Latest Beta · x64 Installer + File Manager",
+      dl_and_p: "Primary Build · Remote Bridge & Sandbox Core",
+      dl_ios_p: "Lightweight Client · Remote PC & Cloud Sync",
+      dl_btn: "Release Info",
+      qq_title: "Join the Official JarvisAI QQ Group",
+      qq_desc: "Get Jan 11 Beta builds, release notes, and direct developer support in our community group.",
+      qq_copy_btn: "Copy Group ID"
+    }
+  };
+
+  function el(id) {
+    return document.getElementById(id);
+  }
+
+  function showToast(msg) {
+    var t = el("toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(t._tid);
+    t._tid = setTimeout(function () {
+      t.classList.remove("show");
+    }, 3200);
+  }
+
+  function setError(msg) {
+    var box = el("formError");
+    if (!box) return;
+    if (!msg) {
+      box.classList.remove("show");
+      box.textContent = "";
+    } else {
+      box.textContent = msg;
+      box.classList.add("show");
+    }
+  }
+
+  function computeFingerprint() {
+    var storageKey = "jarvis_device_fp_v1";
+    try {
+      var saved = localStorage.getItem(storageKey);
+      if (saved && saved.length >= 16) {
+        return saved;
+      }
+    } catch (_) {}
+
+    var raw = [
+      navigator.userAgent || "",
+      navigator.language || "",
+      String(screen.width) + "x" + String(screen.height),
+      Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+      String(navigator.hardwareConcurrency || 0)
+    ].join("|");
+
+    var h1 = 2166136261;
+    var h2 = 33554467;
+    for (var i = 0; i < raw.length; i++) {
+      var c = raw.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 16777619);
+      h2 ^= c + i;
+      h2 = Math.imul(h2, 16777619);
+    }
+    var fp =
+      "web_" +
+      (h1 >>> 0).toString(16).padStart(8, "0") +
+      (h2 >>> 0).toString(16).padStart(8, "0") +
+      "_" +
+      raw.length.toString(16).padStart(4, "0");
+
+    try {
+      localStorage.setItem(storageKey, fp);
+    } catch (_) {}
+    return fp;
+  }
+
+  function renderSeats() {
+    el("statTotal").textContent = String(state.totalRegistered);
+    el("statTier1").textContent = String(state.tier1Remaining);
+    el("statTier2").textContent = String(state.tier2Remaining);
+
+    el("barTier1Text").textContent = state.tier1Remaining + " / 20";
+    el("barTier1Fill").style.width = ((state.tier1Remaining / 20) * 100) + "%";
+
+    el("barTier2Text").textContent = state.tier2Remaining + " / 80";
+    el("barTier2Fill").style.width = ((state.tier2Remaining / 80) * 100) + "%";
+  }
+
+  function fetchPreregisterStats() {
+    return fetch(API_BASE + "/v1/auth/preregister-stats", { method: "GET" })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        return resp.json();
+      })
+      .then(function (data) {
+        if (typeof data.total_registered === "number") {
+          state.totalRegistered = data.total_registered;
+        }
+        if (typeof data.tier1_remaining === "number") {
+          state.tier1Remaining = data.tier1_remaining;
+        }
+        if (typeof data.tier2_remaining === "number") {
+          state.tier2Remaining = data.tier2_remaining;
+        }
+        renderSeats();
+      })
+      .catch(function () {
+        // Keep current numbers on transient error
+      });
+  }
 
   function initTurnstile() {
-    var slot = document.getElementById("turnstile-slot");
+    var slot = el("turnstile-slot");
     if (!slot) return;
     if (!TURNSTILE_SITE_KEY) {
       slot.innerHTML = "";
       var hint = document.createElement("p");
       hint.className = "turnstile-hint";
-      hint.textContent = "人机验证未配置（设置 TURNSTILE_SITE_KEY 后将自动启用 Cloudflare Turnstile 校验）。";
+      hint.textContent =
+        state.lang === "zh"
+          ? "人机验证未启用（配置 TURNSTILE_SITE_KEY 后将自动加载 Cloudflare Turnstile）。"
+          : "Turnstile not configured (loads automatically once TURNSTILE_SITE_KEY is set).";
       slot.appendChild(hint);
       return;
     }
+
     window.onJarvisTurnstileLoad = function () {
       if (!window.turnstile || typeof window.turnstile.render !== "function") return;
-      turnstileWidgetId = window.turnstile.render(slot, {
+      state.turnstileWidgetId = window.turnstile.render(slot, {
         sitekey: TURNSTILE_SITE_KEY,
         theme: "dark",
-        callback: function (token) { turnstileToken = token || ""; },
-        "expired-callback": function () { turnstileToken = ""; },
-        "error-callback": function () { turnstileToken = ""; }
+        callback: function (token) {
+          state.turnstileToken = token || "";
+        },
+        "expired-callback": function () {
+          state.turnstileToken = "";
+        },
+        "error-callback": function () {
+          state.turnstileToken = "";
+        }
       });
     };
+
     var script = document.createElement("script");
     script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onJarvisTurnstileLoad&render=explicit";
     script.async = true;
@@ -38,447 +431,349 @@
   }
 
   function resetTurnstileIfNeeded() {
-    if (TURNSTILE_SITE_KEY && window.turnstile && turnstileWidgetId !== null) {
-      try { window.turnstile.reset(turnstileWidgetId); } catch (_) {}
-      turnstileToken = "";
+    if (TURNSTILE_SITE_KEY && window.turnstile && state.turnstileWidgetId !== null) {
+      try {
+        window.turnstile.reset(state.turnstileWidgetId);
+      } catch (_) {}
+      state.turnstileToken = "";
     }
   }
 
-  function hasHoneypotValue() {
-    var w = document.getElementById("hp-website");
-    var h = document.getElementById("hp-field");
-    return Boolean((w && w.value && w.value.trim()) || (h && h.value && h.value.trim()));
-  }
-
-  var OS_CONFIG = {
-    windows: {
-      label: "下载 Windows 客户端",
-      sub: "v3.1.0 · .exe",
-      url: RELEASE_BASE + "Jarvis-Desktop-v3.1.0-Windows-x64-setup.exe"
-    },
-    macos: {
-      label: "下载 macOS 客户端",
-      sub: "v3.1.0 · .zip",
-      url: RELEASE_BASE + "Jarvis-Desktop-v3.1.0-macOS.zip"
-    },
-    android: {
-      label: "下载 Android 客户端",
-      sub: "v3.1.0 · .apk",
-      url: RELEASE_BASE + "JarvisAI-3.1.0-android.apk"
-    },
-    ios: {
-      label: "下载 iOS 客户端",
-      sub: "v3.1.0 · .ipa",
-      url: RELEASE_BASE + "JarvisAI-3.1.0-unsigned.ipa"
-    }
-  };
-
-  function detectOS() {
-    var ua = (navigator.userAgent || "").toLowerCase();
-    var platform = "";
-
-    if (navigator.userAgentData && navigator.userAgentData.platform) {
-      platform = navigator.userAgentData.platform.toLowerCase();
-    } else if (navigator.platform) {
-      platform = navigator.platform.toLowerCase();
-    }
-
-    if (ua.indexOf("android") !== -1 || platform.indexOf("android") !== -1) {
-      return "android";
-    }
-
-    var isIPadOS = platform === "macintel" && typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 1;
-    if (/iphone|ipad|ipod/.test(ua) || isIPadOS) {
-      return "ios";
-    }
-
-    if (platform.indexOf("win") !== -1 || ua.indexOf("windows") !== -1) {
-      return "windows";
-    }
-
-    if (platform.indexOf("mac") !== -1 || ua.indexOf("mac os") !== -1 || ua.indexOf("macintosh") !== -1) {
-      return "macos";
-    }
-
-    return null;
-  }
-
-  function applyDetectedOS() {
-    var os = detectOS();
-    if (!os || !OS_CONFIG[os]) {
-      return;
-    }
-
-    var config = OS_CONFIG[os];
-    var heroBtn = document.getElementById("hero-download-btn");
-    var heroBtnLabel = document.getElementById("hero-download-label");
-    var heroBtnSub = document.getElementById("hero-download-sub");
-
-    if (heroBtn && heroBtnLabel) {
-      heroBtn.setAttribute("href", config.url);
-      heroBtnLabel.textContent = config.label;
-      if (heroBtnSub) {
-        heroBtnSub.textContent = config.sub;
-        heroBtnSub.hidden = false;
+  function applyLang() {
+    var dict = i18n[state.lang];
+    document.querySelectorAll("[data-i18n]").forEach(function (node) {
+      var key = node.getAttribute("data-i18n");
+      if (dict[key] !== undefined) {
+        if (key === "hero_sub" || key === "stat_all_val" || key === "cd_label") {
+          node.innerHTML = dict[key];
+        } else {
+          node.textContent = dict[key];
+        }
+      }
+    });
+    el("langToggle").textContent = state.lang === "zh" ? "EN" : "中文";
+    if (!TURNSTILE_SITE_KEY) {
+      var hint = el("turnstile-slot") && el("turnstile-slot").querySelector(".turnstile-hint");
+      if (hint) {
+        hint.textContent =
+          state.lang === "zh"
+            ? "人机验证未启用（配置 TURNSTILE_SITE_KEY 后将自动加载 Cloudflare Turnstile）。"
+            : "Turnstile not configured (loads automatically once TURNSTILE_SITE_KEY is set).";
       }
     }
+  }
 
-    var cards = document.querySelectorAll(".download-card[data-os]");
-    cards.forEach(function (card) {
-      if (card.getAttribute("data-os") === os) {
-        card.classList.add("is-recommended");
+  function scrollToRegister() {
+    el("register").scrollIntoView({ behavior: "smooth", block: "start" });
+    setTimeout(function () {
+      var input = el("emailInput");
+      if (input) input.focus();
+    }, 420);
+  }
+
+  function startOtpCooldown(seconds) {
+    var btn = el("sendOtpBtn");
+    clearInterval(state.otpTimer);
+    state.otpCooldown = seconds || 60;
+    btn.disabled = true;
+    btn.textContent = state.otpCooldown + "s";
+    state.otpTimer = setInterval(function () {
+      state.otpCooldown -= 1;
+      if (state.otpCooldown <= 0) {
+        clearInterval(state.otpTimer);
+        btn.disabled = false;
+        btn.textContent = i18n[state.lang].btn_otp;
       } else {
-        card.classList.remove("is-recommended");
+        btn.textContent = state.otpCooldown + "s";
       }
-    });
+    }, 1000);
   }
 
-  function initMobileMenu() {
-    var toggle = document.getElementById("mobile-menu-toggle");
-    var menu = document.getElementById("mobile-menu");
-    if (!toggle || !menu) {
+  function getHoneypots() {
+    var w = el("hp-website");
+    var h = el("hp-field");
+    return {
+      website: w ? w.value : "",
+      hp_field: h ? h.value : ""
+    };
+  }
+
+  function parseApiError(data, fallback) {
+    if (data && data.error && data.error.message) {
+      return String(data.error.message);
+    }
+    return fallback;
+  }
+
+  // Bindings
+  el("navCta").addEventListener("click", scrollToRegister);
+  el("heroRegisterBtn").addEventListener("click", scrollToRegister);
+  el("perksJumpBtn").addEventListener("click", scrollToRegister);
+
+  el("langToggle").addEventListener("click", function () {
+    state.lang = state.lang === "zh" ? "en" : "zh";
+    applyLang();
+    updateCountdown();
+  });
+
+  el("sendOtpBtn").addEventListener("click", function () {
+    setError("");
+    var email = el("emailInput").value.trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError(state.lang === "zh" ? "请输入有效的邮箱地址" : "Please enter a valid email address");
+      return;
+    }
+    if (TURNSTILE_SITE_KEY && !state.turnstileToken) {
+      setError(state.lang === "zh" ? "请先完成 Cloudflare Turnstile 人机验证" : "Please complete the Turnstile check");
       return;
     }
 
-    function setOpen(open) {
-      menu.classList.toggle("is-open", open);
-      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    var btn = el("sendOtpBtn");
+    btn.disabled = true;
+    var hp = getHoneypots();
+    var payload = {
+      email: email,
+      purpose: "register",
+      website: hp.website,
+      hp_field: hp.hp_field
+    };
+    if (state.turnstileToken) {
+      payload.turnstile_token = state.turnstileToken;
     }
 
-    toggle.addEventListener("click", function () {
-      var isOpen = menu.classList.contains("is-open");
-      setOpen(!isOpen);
-    });
+    fetch(API_BASE + "/v1/auth/send-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    })
+      .then(function (resp) {
+        return resp.json().then(function (data) {
+          return { ok: resp.ok, data: data };
+        });
+      })
+      .then(function (res) {
+        if (!res.ok) {
+          btn.disabled = false;
+          resetTurnstileIfNeeded();
+          setError(parseApiError(res.data, state.lang === "zh" ? "验证码发送失败，请稍后再试" : "Failed to send code"));
+          return;
+        }
+        var cd = Number(res.data.cooldown_seconds || 60);
+        startOtpCooldown(cd);
+        resetTurnstileIfNeeded();
+        showToast(
+          state.lang === "zh"
+            ? "验证码已发送至 " + email + "，请查收邮件"
+            : "Verification code sent to " + email
+        );
+      })
+      .catch(function () {
+        btn.disabled = false;
+        setError(state.lang === "zh" ? "网络异常，无法连接注册服务" : "Network error, please try again");
+      });
+  });
 
-    menu.querySelectorAll("a").forEach(function (link) {
-      link.addEventListener("click", function () {
-        setOpen(false);
+  el("regForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    setError("");
+    var email = el("emailInput").value.trim().toLowerCase();
+    var otp = el("otpInput").value.trim();
+    var pwd = el("pwdInput").value;
+    var nick = el("nickInput").value.trim();
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError(state.lang === "zh" ? "请输入有效的邮箱地址" : "Please enter a valid email");
+      return;
+    }
+    if (!/^\d{6}$/.test(otp)) {
+      setError(state.lang === "zh" ? "请输入 6 位邮箱验证码" : "Please enter the 6-digit email code");
+      return;
+    }
+    if (pwd.length < 8) {
+      setError(state.lang === "zh" ? "密码长度至少为 8 位" : "Password must be at least 8 characters");
+      return;
+    }
+    if (TURNSTILE_SITE_KEY && !state.turnstileToken) {
+      setError(state.lang === "zh" ? "请先完成 Cloudflare Turnstile 人机验证" : "Please complete the Turnstile check");
+      return;
+    }
+
+    var submitBtn = el("submitBtn");
+    submitBtn.disabled = true;
+    submitBtn.textContent = i18n[state.lang].btn_submitting;
+
+    var hp = getHoneypots();
+    var payload = {
+      email: email,
+      otp_code: otp,
+      password: pwd,
+      display_name: nick,
+      nickname: nick,
+      device_fingerprint: state.deviceFingerprint,
+      platform: "web",
+      website: hp.website,
+      hp_field: hp.hp_field
+    };
+    if (state.turnstileToken) {
+      payload.turnstile_token = state.turnstileToken;
+    }
+
+    fetch(API_BASE + "/v1/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    })
+      .then(function (resp) {
+        return resp.json().then(function (data) {
+          return { ok: resp.ok, data: data };
+        });
+      })
+      .then(function (res) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = i18n[state.lang].btn_submit;
+
+        if (!res.ok) {
+          resetTurnstileIfNeeded();
+          setError(parseApiError(res.data, state.lang === "zh" ? "预注册失败，请检查输入信息" : "Registration failed"));
+          return;
+        }
+
+        var d = res.data || {};
+        var rank = Number(d.preregister_rank || 0);
+        var credits = Number(d.bonus_credits || 100);
+        var model = String(d.granted_model || "").trim() ||
+          (state.lang === "zh" ? "云端标准模型池 + BYOK" : "Standard Cloud Pool + BYOK");
+        var tokenEq = credits >= 200
+          ? (state.lang === "zh" ? "约 1,000 万 Token" : "~10M Tokens")
+          : (state.lang === "zh" ? "约 500 万 Token" : "~5M Tokens");
+
+        el("recRank").textContent =
+          state.lang === "zh"
+            ? "第 #" + rank + " 位内测用户"
+            : "Beta Member #" + rank;
+        el("recEmail").textContent = email;
+        el("recCredits").textContent =
+          credits + (state.lang === "zh" ? " 积分（" : " Credits (") + tokenEq + (state.lang === "zh" ? "）" : ")");
+        el("recModel").textContent = model;
+
+        el("regForm").classList.add("is-hidden");
+        el("receiptCard").classList.add("show");
+        fetchPreregisterStats();
+        showToast(
+          state.lang === "zh"
+            ? "预注册成功！你是第 #" + rank + " 位内测用户"
+            : "Success! You are Beta Member #" + rank
+        );
+      })
+      .catch(function () {
+        submitBtn.disabled = false;
+        submitBtn.textContent = i18n[state.lang].btn_submit;
+        setError(state.lang === "zh" ? "网络异常，请稍后重试" : "Network error, please try again");
+      });
+  });
+
+  el("resetFormBtn").addEventListener("click", function () {
+    el("receiptCard").classList.remove("show");
+    el("regForm").classList.remove("is-hidden");
+    el("otpInput").value = "";
+    el("pwdInput").value = "";
+    setError("");
+    resetTurnstileIfNeeded();
+  });
+
+  function copyTextWithFallback(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.className = "sr-copy-ta";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); } catch (_) {}
+        document.body.removeChild(ta);
+      });
+    }
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.className = "sr-copy-ta";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch (_) {}
+    document.body.removeChild(ta);
+    return Promise.resolve();
+  }
+
+  document.querySelectorAll(".copy-qq-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      copyTextWithFallback("678591767").then(function () {
+        showToast(
+          state.lang === "zh"
+            ? "已复制官方 QQ 交流群号：678591767"
+            : "Copied QQ Group ID: 678591767"
+        );
       });
     });
-
-    document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && menu.classList.contains("is-open")) {
-        setOpen(false);
-        toggle.focus();
-      }
-    });
-  }
-
-  var API_BASE = "https://api.trumpcard.cn";
-  var FP_STORAGE_KEY = "jarvis_preregister_device_fp";
-  var cachedFingerprint = "";
-
-  function detectPlatformForApi() {
-    var os = detectOS();
-    return os || "web";
-  }
-
-  function getCanvasFingerprint() {
-    try {
-      var canvas = document.createElement("canvas");
-      canvas.width = 240;
-      canvas.height = 48;
-      var ctx = canvas.getContext("2d");
-      if (!ctx) return "no-canvas-2d";
-      ctx.textBaseline = "top";
-      ctx.font = "14px 'Arial', sans-serif";
-      ctx.fillStyle = "#FFFFFF";
-      ctx.fillRect(0, 0, 240, 48);
-      ctx.fillStyle = "#000000";
-      ctx.fillText("JarvisAI-Beta-FP-2027", 6, 8);
-      ctx.strokeStyle = "#111113";
-      ctx.beginPath();
-      ctx.arc(190, 24, 14, 0, Math.PI * 2);
-      ctx.stroke();
-      return canvas.toDataURL();
-    } catch (_err) {
-      return "canvas-unavailable";
-    }
-  }
-
-  async function sha256HexBrowser(input) {
-    if (window.crypto && window.crypto.subtle && typeof TextEncoder !== "undefined") {
-      var bytes = new TextEncoder().encode(input);
-      var digest = await window.crypto.subtle.digest("SHA-256", bytes);
-      var arr = Array.from(new Uint8Array(digest));
-      return arr.map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
-    }
-    var h1 = 0x811c9dc5;
-    var h2 = 0x9e3779b9;
-    for (var i = 0; i < input.length; i++) {
-      var c = input.charCodeAt(i);
-      h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-      h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
-    }
-    return ("fp-" + h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0") + "-fallback");
-  }
-
-  async function getOrCreateDeviceFingerprint() {
-    if (cachedFingerprint && cachedFingerprint.length >= 16) {
-      return cachedFingerprint;
-    }
-    try {
-      var stored = window.localStorage.getItem(FP_STORAGE_KEY);
-      if (stored && stored.length >= 16) {
-        cachedFingerprint = stored;
-        return stored;
-      }
-    } catch (_err) {
-      // ignore storage errors
-    }
-
-    var platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
-    var tz = "";
-    try {
-      tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    } catch (_err) {
-      tz = "";
-    }
-    var langs = Array.isArray(navigator.languages) ? navigator.languages.join(",") : (navigator.language || "");
-    var raw = [
-      navigator.userAgent || "",
-      platform,
-      String(window.screen ? window.screen.width : 0) + "x" + String(window.screen ? window.screen.height : 0),
-      String(window.devicePixelRatio || 1),
-      tz,
-      langs,
-      String(navigator.hardwareConcurrency || 0),
-      getCanvasFingerprint()
-    ].join("|");
-
-    var fp = await sha256HexBrowser(raw);
-    cachedFingerprint = fp;
-    try {
-      window.localStorage.setItem(FP_STORAGE_KEY, fp);
-    } catch (_err) {
-      // ignore storage errors
-    }
-    return fp;
-  }
-
-  async function refreshPreregisterStats() {
-    var totalEl = document.getElementById("prereg-total-text");
-    var t1El = document.getElementById("tier1-remaining");
-    var t2El = document.getElementById("tier2-remaining");
-    if (!totalEl || !t1El || !t2El) return;
-
-    try {
-      var resp = await fetch(API_BASE + "/v1/auth/preregister-stats", { method: "GET" });
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
-      var data = await resp.json();
-      var total = Number(data.total_registered || 0);
-      var t1Limit = Number(data.tier1_limit || 20);
-      var t1Remain = Math.max(0, Number(data.tier1_remaining || 0));
-      var t2Limit = Number(data.tier2_limit || 80);
-      var t2Remain = Math.max(0, Number(data.tier2_remaining || 0));
-
-      totalEl.textContent = "已预注册 " + total + " 位 · 席位实时更新";
-      t1El.textContent = t1Remain > 0 ? ("剩余 " + t1Remain + " / " + t1Limit) : "已抢光 (0 / " + t1Limit + ")";
-      t1El.classList.toggle("is-exhausted", t1Remain === 0);
-      t2El.textContent = t2Remain > 0 ? ("剩余 " + t2Remain + " / " + t2Limit) : "已抢光 (0 / " + t2Limit + ")";
-      t2El.classList.toggle("is-exhausted", t2Remain === 0);
-    } catch (_err) {
-      totalEl.textContent = "实时余量同步中 · 请稍后刷新";
-    }
-  }
-
-  function initPreregistration() {
-    var form = document.getElementById("prereg-form");
-    if (!form) return;
-
-    var emailInput = document.getElementById("prereg-email");
-    var otpInput = document.getElementById("prereg-otp");
-    var passwordInput = document.getElementById("prereg-password");
-    var nicknameInput = document.getElementById("prereg-nickname");
-    var sendOtpBtn = document.getElementById("send-otp-btn");
-    var submitBtn = document.getElementById("prereg-submit-btn");
-    var feedbackEl = document.getElementById("prereg-feedback");
-    var fpHintEl = document.getElementById("prereg-fp-hint");
-    var successBox = document.getElementById("prereg-success");
-    var cooldownTimer = null;
-
-    function showFeedback(message, isError) {
-      if (!feedbackEl) return;
-      feedbackEl.textContent = message;
-      feedbackEl.classList.toggle("is-error", Boolean(isError));
-      feedbackEl.hidden = false;
-    }
-
-    function hideFeedback() {
-      if (!feedbackEl) return;
-      feedbackEl.hidden = true;
-    }
-
-    function startCooldown(seconds) {
-      if (cooldownTimer) clearInterval(cooldownTimer);
-      var remain = seconds;
-      sendOtpBtn.disabled = true;
-      sendOtpBtn.textContent = remain + "s 后重发";
-      cooldownTimer = setInterval(function () {
-        remain -= 1;
-        if (remain <= 0) {
-          clearInterval(cooldownTimer);
-          cooldownTimer = null;
-          sendOtpBtn.disabled = false;
-          sendOtpBtn.textContent = "发送验证码";
-        } else {
-          sendOtpBtn.textContent = remain + "s 后重发";
-        }
-      }, 1000);
-    }
-
-    getOrCreateDeviceFingerprint().then(function (fp) {
-      if (fpHintEl) {
-        fpHintEl.textContent = "设备指纹已就绪：" + fp.slice(0, 12) + "…";
-      }
-    });
-
-    initTurnstile();
-    refreshPreregisterStats();
-
-    function checkHumanGuards() {
-      if (hasHoneypotValue()) {
-        showFeedback("请求被安全策略拦截", true);
-        return false;
-      }
-      if (Date.now() - pageLoadedAt < MIN_SUBMIT_MS) {
-        showFeedback("操作过快，请稍后再试", true);
-        return false;
-      }
-      if (TURNSTILE_SITE_KEY && !turnstileToken) {
-        showFeedback("请先完成 Cloudflare Turnstile 人机验证", true);
-        return false;
-      }
-      return true;
-    }
-
-    sendOtpBtn.addEventListener("click", async function () {
-      hideFeedback();
-      if (!checkHumanGuards()) return;
-      var email = (emailInput.value || "").trim();
-      if (!email || email.indexOf("@") === -1) {
-        showFeedback("请输入有效的邮箱地址", true);
-        emailInput.focus();
-        return;
-      }
-
-      sendOtpBtn.disabled = true;
-      sendOtpBtn.textContent = "发送中…";
-      try {
-        var otpBody = { email: email, purpose: "register" };
-        if (turnstileToken) otpBody.turnstile_token = turnstileToken;
-        var resp = await fetch(API_BASE + "/v1/auth/send-otp", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(otpBody)
-        });
-        var data = await resp.json().catch(function () { return {}; });
-        if (!resp.ok) {
-          var errMsg = (data && data.error && data.error.message) || "验证码发送失败，请稍后重试";
-          showFeedback(errMsg, true);
-          sendOtpBtn.disabled = false;
-          sendOtpBtn.textContent = "发送验证码";
-          return;
-        }
-        var cd = Number(data.cooldown_seconds || 60);
-        startCooldown(cd > 0 ? cd : 60);
-        showFeedback("验证码已发送至 " + email + "，请在 5 分钟内完成验证", false);
-      } catch (_err) {
-        showFeedback("网络异常，无法连接至注册服务，请稍后重试", true);
-        sendOtpBtn.disabled = false;
-        sendOtpBtn.textContent = "发送验证码";
-      } finally {
-        resetTurnstileIfNeeded();
-      }
-    });
-
-    form.addEventListener("submit", async function (event) {
-      event.preventDefault();
-      hideFeedback();
-      if (!checkHumanGuards()) return;
-
-      var email = (emailInput.value || "").trim();
-      var otpCode = (otpInput.value || "").trim();
-      var password = passwordInput.value || "";
-      var nickname = (nicknameInput.value || "").trim();
-
-      if (!email || email.indexOf("@") === -1) {
-        showFeedback("请输入有效的邮箱地址", true);
-        return;
-      }
-      if (!otpCode) {
-        showFeedback("请输入 6 位邮箱验证码", true);
-        return;
-      }
-      if (password.length < 8) {
-        showFeedback("密码长度至少需要 8 位", true);
-        return;
-      }
-
-      submitBtn.disabled = true;
-      submitBtn.textContent = "正在锁定席位…";
-
-      try {
-        var fp = await getOrCreateDeviceFingerprint();
-        var regBody = {
-          email: email,
-          otp_code: otpCode,
-          password: password,
-          nickname: nickname,
-          device_fingerprint: fp,
-          platform: detectPlatformForApi()
-        };
-        if (turnstileToken) regBody.turnstile_token = turnstileToken;
-        var resp = await fetch(API_BASE + "/v1/auth/register", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(regBody)
-        });
-        var data = await resp.json().catch(function () { return {}; });
-        if (!resp.ok) {
-          var errMsg = (data && data.error && data.error.message) || "预注册失败，请检查输入信息后重试";
-          showFeedback(errMsg, true);
-          submitBtn.disabled = false;
-          submitBtn.textContent = "立即预注册并锁定席位";
-          return;
-        }
-
-        form.hidden = true;
-        if (successBox) {
-          var rank = data.preregister_rank || "--";
-          var credits = data.bonus_credits !== undefined ? data.bonus_credits : "--";
-          var grantedModel = data.granted_model || "";
-          var discount = data.beta_discount_percent || 70;
-
-          document.getElementById("success-rank-title").textContent = "你是第 " + rank + " 位内测用户";
-          document.getElementById("success-credits").textContent = credits + " 积分";
-          var modelBox = document.getElementById("success-model-box");
-          var modelEl = document.getElementById("success-model");
-          if (grantedModel) {
-            modelEl.textContent = grantedModel;
-            modelBox.hidden = false;
-          } else {
-            modelBox.hidden = true;
-          }
-          document.getElementById("success-tier").textContent = "内测用户";
-          document.getElementById("success-discount").textContent = "未来正式版 " + (discount / 10) + " 折";
-          successBox.hidden = false;
-        }
-
-        refreshPreregisterStats();
-      } catch (_err) {
-        showFeedback("网络异常，预注册请求失败，请稍后重试", true);
-        submitBtn.disabled = false;
-        submitBtn.textContent = "立即预注册并锁定席位";
-      } finally {
-        resetTurnstileIfNeeded();
-      }
-    });
-  }
-
-  document.addEventListener("DOMContentLoaded", function () {
-    applyDetectedOS();
-    initMobileMenu();
-    initPreregistration();
   });
+
+  document.querySelectorAll(".dl-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var p = btn.getAttribute("data-platform");
+      showToast(
+        state.lang === "zh"
+          ? p + " 客户端将于 2027-01-11 内测正式上线并同步开放最新构建包，请先完成预注册"
+          : p + " builds open on Jan 11, 2027 for Beta launch. Pre-register first."
+      );
+    });
+  });
+
+  // Feature category filter
+  document.querySelectorAll(".filter-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      document.querySelectorAll(".filter-tab").forEach(function (t) {
+        t.classList.remove("active");
+      });
+      tab.classList.add("active");
+      var filter = tab.getAttribute("data-filter") || "all";
+      document.querySelectorAll(".feature-card").forEach(function (card) {
+        var cat = card.getAttribute("data-cat");
+        var show = filter === "all" || cat === filter;
+        card.classList.toggle("hidden", !show);
+      });
+    });
+  });
+
+  // Live countdown to 2027-01-11 00:00:00 UTC+8
+  var launchTargetMs = Date.parse("2027-01-11T00:00:00+08:00");
+  var countdownTimer = null;
+  function updateCountdown() {
+    var node = el("launchCountdown");
+    if (!node) return;
+    var diff = launchTargetMs - Date.now();
+    if (diff <= 0) {
+      node.textContent = state.lang === "zh" ? "内测已正式上线" : "Beta is Live";
+      return;
+    }
+    var days = Math.floor(diff / 86400000);
+    var hours = Math.floor((diff % 86400000) / 3600000);
+    var mins = Math.floor((diff % 3600000) / 60000);
+    var secs = Math.floor((diff % 60000) / 1000);
+    var pad = function (n) { return String(n).padStart(2, "0"); };
+    node.textContent =
+      state.lang === "zh"
+        ? "倒计时 " + days + " 天 " + pad(hours) + ":" + pad(mins) + ":" + pad(secs)
+        : "T-" + days + "d " + pad(hours) + ":" + pad(mins) + ":" + pad(secs);
+  }
+
+  // Init
+  state.deviceFingerprint = computeFingerprint();
+  el("fpPreview").textContent = state.deviceFingerprint;
+  renderSeats();
+  applyLang();
+  initTurnstile();
+  fetchPreregisterStats();
+  updateCountdown();
+  clearInterval(countdownTimer);
+  countdownTimer = setInterval(updateCountdown, 1000);
 })();
