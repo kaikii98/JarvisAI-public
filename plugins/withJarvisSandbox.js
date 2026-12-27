@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {
   withAndroidManifest,
+  withAppBuildGradle,
   withDangerousMod,
   withMainApplication,
 } = require('@expo/config-plugins');
@@ -10,6 +11,11 @@ const SANDBOX_FILES = [
   'JarvisSandboxModule.kt',
   'JarvisAgentForegroundService.kt',
   'JarvisSandboxPackage.kt',
+];
+
+const AIDL_FILES = [
+  'IJarvisMiniLinuxService.aidl',
+  'IMiniLinuxCallback.aidl',
 ];
 
 const PLUGIN_PACKAGE = 'cn.trumpcard.jarvis.minilinux';
@@ -51,6 +57,40 @@ function withJarvisSandboxSources(config) {
           );
         }
         fs.copyFileSync(srcFile, path.join(destDir, fileName));
+      }
+
+      const aidlSrcDir = path.join(
+        modConfig.modRequest.projectRoot,
+        'native',
+        'android',
+        'aidl',
+        'cn',
+        'trumpcard',
+        'jarvis',
+        'minilinux',
+        'aidl',
+      );
+      const aidlDestDir = path.join(
+        modConfig.modRequest.platformProjectRoot,
+        'app',
+        'src',
+        'main',
+        'aidl',
+        'cn',
+        'trumpcard',
+        'jarvis',
+        'minilinux',
+        'aidl',
+      );
+      fs.mkdirSync(aidlDestDir, { recursive: true });
+      for (const aidlFile of AIDL_FILES) {
+        const srcFile = path.join(aidlSrcDir, aidlFile);
+        if (!fs.existsSync(srcFile)) {
+          throw new Error(
+            `[withJarvisSandbox] Missing AIDL contract file: ${srcFile}`,
+          );
+        }
+        fs.copyFileSync(srcFile, path.join(aidlDestDir, aidlFile));
       }
       return modConfig;
     },
@@ -163,11 +203,26 @@ function withJarvisSandboxMainApplication(config) {
   });
 }
 
+function withJarvisSandboxAppBuildGradle(config) {
+  return withAppBuildGradle(config, (modConfig) => {
+    let contents = modConfig.modResults.contents;
+    if (!/buildFeatures\s*\{[^}]*aidl\s+true/m.test(contents)) {
+      contents = contents.replace(
+        /(namespace\s+['"]com\.jarvisai\.app['"])/,
+        '$1\n    buildFeatures {\n        aidl true\n    }',
+      );
+    }
+    modConfig.modResults.contents = contents;
+    return modConfig;
+  });
+}
+
 function withJarvisSandbox(config) {
   let result = config;
   result = withJarvisSandboxSources(result);
   result = withJarvisSandboxManifest(result);
   result = withJarvisSandboxMainApplication(result);
+  result = withJarvisSandboxAppBuildGradle(result);
   return result;
 }
 

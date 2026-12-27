@@ -1,32 +1,45 @@
 package com.jarvisai.app.sandbox
 
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.IBinder
 import androidx.core.content.ContextCompat
+import cn.trumpcard.jarvis.minilinux.aidl.IJarvisMiniLinuxService
+import cn.trumpcard.jarvis.minilinux.aidl.IMiniLinuxCallback
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableNativeArray
 import com.facebook.react.bridge.WritableNativeMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * JarvisAI 原生沙盒桥接模块（纯 Apache-2.0，不含任何 GPLv2 代码或二进制）。
  *
  * 职责：
  * 1. 检测设备主 ABI（x86_64 模拟器 / arm64-v8a 真机）；
- * 2. 检测独立可选 Mini-Linux 插件 APK（cn.trumpcard.jarvis.minilinux）是否安装；
- * 3. 管理 App 私有持久化工作区（filesDir/jarvis-sandbox/workspace）与 env.json；
- * 4. 严格防路径穿越（canonicalPath.startsWith）；
- * 5. 提供标准化 JS Bridge 与前台服务启停控制。
+ * 2. 通过 Android 11+ `<queries>` 检测独立可选 Mini-Linux 插件 APK（cn.trumpcard.jarvis.minilinux）是否安装；
+ * 3. 通过 AIDL（IJarvisMiniLinuxService / IMiniLinuxCallback）跨进程绑定与调用插件运行时；
+ * 4. 管理 App 私有持久化工作区（filesDir/jarvis-sandbox/workspace）与严格防路径穿越；
+ * 5. 将插件实时 stdout / stderr / complete 事件通过 RCTDeviceEventEmitter 推送给前端。
  */
 class JarvisSandboxModule(
   private val reactContext: ReactApplicationContext,
@@ -42,6 +55,38 @@ class JarvisSandboxModule(
 
   private val envFile: File by lazy {
     File(sandboxRoot, "env.json")
+  }
+
+  private val ioExecutor: ExecutorService = Executors.newCachedThreadPool()
+  private val bindLock = Any()
+
+  @Volatile
+  private var boundService: IJarvisMiniLinuxService? = null
+
+  @Volatile
+  private var serviceBoundFlag = false
+
+  @Volatile
+  private var pendingBindLatch: CountDownLatch? = null
+
+  private val activeRequestId = AtomicReference<String?>(null)
+
+  private val pluginConnection = object : ServiceConnection {
+    override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+      boundService = IJarvisMiniLinuxService.Stub.asInterface(service)
+      serviceBoundFlag = boundService != null
+      pendingBindLatch?.countDown()
+    }
+
+    override fun onServiceDisconnected(name: ComponentName?) {
+      boundService = null
+      serviceBoundFlag = false
+    }
+
+    override fun onBindingDied(name: ComponentName?) {
+      boundService = null
+      serviceBoundFlag = false
+    }
   }
 
   private val stopReceiver = object : BroadcastReceiver() {
@@ -76,38 +121,295 @@ class JarvisSandboxModule(
     } catch (_: IllegalArgumentException) {
       // Receiver may already be unregistered.
     }
+    unbindPluginService()
+    ioExecutor.shutdownNow()
     super.invalidate()
   }
 
   @ReactMethod
-  fun getSandboxStatus(promise: Promise) {
-    try {
-      ensureWorkspaceInitialized()
-      val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
-      val supportedAbis = WritableNativeArray().apply {
-        Build.SUPPORTED_ABIS.forEach { pushString(it) }
-      }
-      val pluginInfo = inspectPluginPackage()
-      val envJson = readOrCreateEnvJson()
+  fun addListener(eventName: String) {
+    // Required for NativeEventEmitter on React Native.
+  }
 
-      val result = WritableNativeMap().apply {
-        putString("primaryAbi", primaryAbi)
-        putArray("supportedAbis", supportedAbis)
-        putBoolean("isEmulatorAbi", primaryAbi == "x86_64" || primaryAbi == "x86")
-        putString("pluginPackage", PLUGIN_PACKAGE_NAME)
-        putBoolean("pluginInstalled", pluginInfo.installed)
-        if (pluginInfo.versionName != null) {
-          putString("pluginVersion", pluginInfo.versionName)
-        } else {
-          putNull("pluginVersion")
+  @ReactMethod
+  fun removeListeners(count: Int) {
+    // Required for NativeEventEmitter on React Native.
+  }
+
+  @ReactMethod
+  fun getPluginStatus(promise: Promise) {
+    ioExecutor.execute {
+      try {
+        val installInfo = inspectPluginPackage()
+        if (!installInfo.installed) {
+          promise.resolve(
+            buildPluginStatusMap(
+              installed = false,
+              bound = false,
+              rootfsReady = false,
+              pythonVersion = null,
+              nodeVersion = null,
+              gitVersion = null,
+              pluginVersion = null,
+              abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown",
+              nativeBinariesReady = false,
+            ),
+          )
+          return@execute
         }
-        putString("workspacePath", workspaceDir.canonicalPath)
-        putMap("envConfig", jsonObjectToWritableMap(envJson))
-        putBoolean("foregroundServiceRunning", JarvisAgentForegroundService.isRunning)
+
+        val service = ensureBoundService()
+        if (service == null) {
+          promise.resolve(
+            buildPluginStatusMap(
+              installed = true,
+              bound = false,
+              rootfsReady = false,
+              pythonVersion = null,
+              nodeVersion = null,
+              gitVersion = null,
+              pluginVersion = installInfo.versionName,
+              abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown",
+              nativeBinariesReady = false,
+            ),
+          )
+          return@execute
+        }
+
+        val infoJson = try {
+          JSONObject(service.getPluginInfo())
+        } catch (_: Exception) {
+          JSONObject()
+        }
+        val rootfsReady = infoJson.optBoolean("rootfsReady", false)
+        val pythonVersion = infoJson.optString("python3", "").ifBlank { null }
+        val nodeVersion = infoJson.optString("node", "").ifBlank { null }
+        val gitVersion = infoJson.optString("git", "").ifBlank { null }
+        val pluginVersion = infoJson.optString("version", "").ifBlank { installInfo.versionName }
+        val abi = infoJson.optString("abi", "").ifBlank {
+          Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
+        }
+        val nativeBinariesReady = infoJson.optBoolean("nativeBinariesReady", false)
+
+        promise.resolve(
+          buildPluginStatusMap(
+            installed = true,
+            bound = true,
+            rootfsReady = rootfsReady,
+            pythonVersion = pythonVersion,
+            nodeVersion = nodeVersion,
+            gitVersion = gitVersion,
+            pluginVersion = pluginVersion,
+            abi = abi,
+            nativeBinariesReady = nativeBinariesReady,
+          ),
+        )
+      } catch (e: Exception) {
+        promise.reject("PLUGIN_STATUS_ERROR", e.message ?: "Failed to query plugin status", e)
       }
-      promise.resolve(result)
-    } catch (e: Exception) {
-      promise.reject("SANDBOX_STATUS_ERROR", e.message ?: "Failed to read sandbox status", e)
+    }
+  }
+
+  @ReactMethod
+  fun bootstrapRuntime(promise: Promise) {
+    ioExecutor.execute {
+      try {
+        val installInfo = inspectPluginPackage()
+        if (!installInfo.installed) {
+          promise.reject(
+            "PLUGIN_NOT_INSTALLED",
+            "Mini-Linux 插件 APK ($PLUGIN_PACKAGE_NAME) 未安装",
+          )
+          return@execute
+        }
+        val service = ensureBoundService()
+        if (service == null) {
+          promise.reject("PLUGIN_BIND_FAILED", "无法绑定 Mini-Linux 插件 AIDL 服务")
+          return@execute
+        }
+
+        val doneLatch = CountDownLatch(1)
+        val completed = AtomicBoolean(false)
+        var finalExitCode = -1
+        var finalError: String? = null
+        activeRequestId.set("bootstrap")
+
+        val callback = object : IMiniLinuxCallback.Stub() {
+          override fun onLog(requestId: String?, stream: String?, chunk: String?) {
+            val normalizedStream = if (stream == "stderr") "stderr" else "stdout"
+            emitSandboxEvent(
+              type = normalizedStream,
+              requestId = requestId ?: "bootstrap",
+              stream = normalizedStream,
+              chunk = chunk ?: "",
+            )
+          }
+
+          override fun onComplete(requestId: String?, exitCode: Int, errorMessage: String?) {
+            finalExitCode = exitCode
+            finalError = errorMessage
+            activeRequestId.compareAndSet("bootstrap", null)
+            emitSandboxEvent(
+              type = "complete",
+              requestId = requestId ?: "bootstrap",
+              exitCode = exitCode,
+              errorMessage = errorMessage,
+            )
+            if (completed.compareAndSet(false, true)) {
+              doneLatch.countDown()
+            }
+          }
+        }
+
+        service.bootstrapRuntime(null, callback)
+        val finished = doneLatch.await(310, TimeUnit.SECONDS)
+        if (!finished) {
+          activeRequestId.compareAndSet("bootstrap", null)
+          promise.reject("BOOTSTRAP_TIMEOUT", "Mini-Linux 初始化超时")
+          return@execute
+        }
+
+        val result = WritableNativeMap().apply {
+          putBoolean("ok", finalExitCode == 0)
+          putInt("exitCode", finalExitCode)
+          if (finalError != null) {
+            putString("errorMessage", finalError)
+          } else {
+            putNull("errorMessage")
+          }
+        }
+        promise.resolve(result)
+      } catch (e: SecurityException) {
+        promise.reject("PLUGIN_SECURITY_ERROR", e.message ?: "AIDL 调用方校验失败", e)
+      } catch (e: Exception) {
+        activeRequestId.compareAndSet("bootstrap", null)
+        promise.reject("BOOTSTRAP_ERROR", e.message ?: "Failed to bootstrap Mini-Linux", e)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun execCommand(command: String, workspaceName: String?, promise: Promise) {
+    ioExecutor.execute {
+      try {
+        val trimmedCommand = command.trim()
+        if (trimmedCommand.isEmpty()) {
+          promise.reject("INVALID_COMMAND", "Command cannot be empty")
+          return@execute
+        }
+        val safeWorkspace = sanitizeRelativeWorkspaceName(workspaceName)
+        val installInfo = inspectPluginPackage()
+        if (!installInfo.installed) {
+          promise.reject(
+            "PLUGIN_NOT_INSTALLED",
+            "Mini-Linux 插件 APK ($PLUGIN_PACKAGE_NAME) 未安装",
+          )
+          return@execute
+        }
+        val service = ensureBoundService()
+        if (service == null) {
+          promise.reject("PLUGIN_BIND_FAILED", "无法绑定 Mini-Linux 插件 AIDL 服务")
+          return@execute
+        }
+
+        val requestId = "cmd-${UUID.randomUUID()}"
+        val result = runAidlCommand(service, requestId, trimmedCommand, safeWorkspace)
+        promise.resolve(result)
+      } catch (e: SecurityException) {
+        promise.reject("INVALID_WORKSPACE", e.message ?: "Invalid workspace name", e)
+      } catch (e: Exception) {
+        promise.reject("EXEC_COMMAND_ERROR", e.message ?: "Failed to execute command", e)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun cancelCommand(promise: Promise) {
+    ioExecutor.execute {
+      try {
+        val reqId = activeRequestId.get()
+        val service = boundService
+        if (reqId.isNullOrBlank() || service == null) {
+          promise.resolve(false)
+          return@execute
+        }
+        val cancelled = service.cancelCommand(reqId)
+        promise.resolve(cancelled)
+      } catch (e: Exception) {
+        promise.reject("CANCEL_ERROR", e.message ?: "Failed to cancel command", e)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun getSandboxStatus(promise: Promise) {
+    ioExecutor.execute {
+      try {
+        ensureWorkspaceInitialized()
+        val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
+        val supportedAbis = WritableNativeArray().apply {
+          Build.SUPPORTED_ABIS.forEach { pushString(it) }
+        }
+        val pluginInfo = inspectPluginPackage()
+        val envJson = readOrCreateEnvJson()
+
+        var bound = false
+        var rootfsReady = false
+        var resolvedPluginVersion = pluginInfo.versionName
+
+        if (pluginInfo.installed) {
+          val service = ensureBoundService(timeoutMs = 2000L)
+          if (service != null) {
+            bound = true
+            try {
+              val info = JSONObject(service.getPluginInfo())
+              rootfsReady = info.optBoolean("rootfsReady", false)
+              val ver = info.optString("version", "").ifBlank { null }
+              if (ver != null) resolvedPluginVersion = ver
+              val py = info.optString("python3", "").ifBlank { null }
+              val node = info.optString("node", "").ifBlank { null }
+              val git = info.optString("git", "").ifBlank { null }
+              val runtimesObj = envJson.optJSONObject("runtimes") ?: JSONObject().also {
+                envJson.put("runtimes", it)
+              }
+              runtimesObj.put(
+                "python3",
+                JSONObject().put("available", py != null).put("version", py ?: JSONObject.NULL),
+              )
+              runtimesObj.put(
+                "node",
+                JSONObject().put("available", node != null).put("version", node ?: JSONObject.NULL),
+              )
+              runtimesObj.put(
+                "git",
+                JSONObject().put("available", git != null).put("version", git ?: JSONObject.NULL),
+              )
+            } catch (_: Exception) {
+            }
+          }
+        }
+
+        val result = WritableNativeMap().apply {
+          putString("primaryAbi", primaryAbi)
+          putArray("supportedAbis", supportedAbis)
+          putBoolean("isEmulatorAbi", primaryAbi == "x86_64" || primaryAbi == "x86")
+          putString("pluginPackage", PLUGIN_PACKAGE_NAME)
+          putBoolean("pluginInstalled", pluginInfo.installed)
+          putBoolean("pluginBound", bound)
+          putBoolean("rootfsReady", rootfsReady)
+          if (resolvedPluginVersion != null) {
+            putString("pluginVersion", resolvedPluginVersion)
+          } else {
+            putNull("pluginVersion")
+          }
+          putString("workspacePath", workspaceDir.canonicalPath)
+          putMap("envConfig", jsonObjectToWritableMap(envJson))
+          putBoolean("foregroundServiceRunning", JarvisAgentForegroundService.isRunning)
+        }
+        promise.resolve(result)
+      } catch (e: Exception) {
+        promise.reject("SANDBOX_STATUS_ERROR", e.message ?: "Failed to read sandbox status", e)
+      }
     }
   }
 
@@ -216,52 +518,61 @@ class JarvisSandboxModule(
 
   @ReactMethod
   fun execInPlugin(command: String, cwd: String?, promise: Promise) {
-    try {
-      ensureWorkspaceInitialized()
-      val normalizedCommand = command.trim()
-      if (normalizedCommand.isEmpty()) {
-        promise.reject("INVALID_COMMAND", "Command cannot be empty")
-        return
-      }
-      val safeCwd = resolveWorkspacePath(cwd ?: "")
-      val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
-      val pluginInfo = inspectPluginPackage()
-
-      if (!pluginInfo.installed) {
-        val result = WritableNativeMap().apply {
-          putString("status", "plugin_not_installed")
-          putInt("exitCode", -1)
-          putString("stdout", "")
-          putString(
-            "stderr",
-            "未安装 Mini-Linux 插件 APK（$PLUGIN_PACKAGE_NAME），请在「Linux 沙盒」页面完成安装引导。",
-          )
-          putString("pluginPackage", PLUGIN_PACKAGE_NAME)
-          putString("primaryAbi", primaryAbi)
-          putString("cwd", safeCwd.canonicalPath)
+    ioExecutor.execute {
+      try {
+        ensureWorkspaceInitialized()
+        val normalizedCommand = command.trim()
+        if (normalizedCommand.isEmpty()) {
+          promise.reject("INVALID_COMMAND", "Command cannot be empty")
+          return@execute
         }
-        promise.resolve(result)
-        return
-      }
+        val safeWorkspace = sanitizeRelativeWorkspaceName(cwd)
+        val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
+        val pluginInfo = inspectPluginPackage()
 
-      // Phase 1 占位：插件 APK 已安装时，后续 Phase 2 将通过 Binder/AIDL 或受控 Intent 通道下发执行。
-      val result = WritableNativeMap().apply {
-        putString("status", "plugin_bridge_ready")
-        putInt("exitCode", 0)
-        putString(
-          "stdout",
-          "[plugin:$PLUGIN_PACKAGE_NAME abi=$primaryAbi cwd=${safeCwd.canonicalPath}] IPC bridge ready for Phase 2.",
-        )
-        putString("stderr", "")
-        putString("pluginPackage", PLUGIN_PACKAGE_NAME)
-        putString("primaryAbi", primaryAbi)
-        putString("cwd", safeCwd.canonicalPath)
+        if (!pluginInfo.installed) {
+          val result = WritableNativeMap().apply {
+            putString("status", "plugin_not_installed")
+            putInt("exitCode", -1)
+            putString("stdout", "")
+            putString(
+              "stderr",
+              "未安装 Mini-Linux 插件 APK（$PLUGIN_PACKAGE_NAME），请在「Linux 沙盒」页面完成安装引导。",
+            )
+            putString("pluginPackage", PLUGIN_PACKAGE_NAME)
+            putString("primaryAbi", primaryAbi)
+            putString("cwd", safeWorkspace)
+          }
+          promise.resolve(result)
+          return@execute
+        }
+
+        val service = ensureBoundService()
+        if (service == null) {
+          val result = WritableNativeMap().apply {
+            putString("status", "error")
+            putInt("exitCode", -1)
+            putString("stdout", "")
+            putString("stderr", "无法绑定 Mini-Linux 插件 AIDL 服务。")
+            putString("pluginPackage", PLUGIN_PACKAGE_NAME)
+            putString("primaryAbi", primaryAbi)
+            putString("cwd", safeWorkspace)
+          }
+          promise.resolve(result)
+          return@execute
+        }
+
+        val requestId = "exec-${UUID.randomUUID()}"
+        val execMap = runAidlCommand(service, requestId, normalizedCommand, safeWorkspace)
+        execMap.putString("pluginPackage", PLUGIN_PACKAGE_NAME)
+        execMap.putString("primaryAbi", primaryAbi)
+        execMap.putString("cwd", safeWorkspace)
+        promise.resolve(execMap)
+      } catch (e: SecurityException) {
+        promise.reject("PATH_TRAVERSAL", e.message ?: "Path traversal blocked", e)
+      } catch (e: Exception) {
+        promise.reject("EXEC_PLUGIN_ERROR", e.message ?: "Failed to execute in plugin", e)
       }
-      promise.resolve(result)
-    } catch (e: SecurityException) {
-      promise.reject("PATH_TRAVERSAL", e.message ?: "Path traversal blocked", e)
-    } catch (e: Exception) {
-      promise.reject("EXEC_PLUGIN_ERROR", e.message ?: "Failed to execute in plugin", e)
     }
   }
 
@@ -289,6 +600,187 @@ class JarvisSandboxModule(
       promise.resolve(true)
     } catch (e: Exception) {
       promise.reject("FOREGROUND_SERVICE_ERROR", e.message ?: "Failed to stop foreground service", e)
+    }
+  }
+
+  private fun runAidlCommand(
+    service: IJarvisMiniLinuxService,
+    requestId: String,
+    command: String,
+    workspaceName: String,
+  ): WritableNativeMap {
+    val stdoutBuf = StringBuilder()
+    val stderrBuf = StringBuilder()
+    val doneLatch = CountDownLatch(1)
+    val completed = AtomicBoolean(false)
+    var finalExitCode = -1
+    var finalError: String? = null
+
+    activeRequestId.set(requestId)
+    val callback = object : IMiniLinuxCallback.Stub() {
+      override fun onLog(cbRequestId: String?, stream: String?, chunk: String?) {
+        val text = chunk ?: ""
+        val normalizedStream = if (stream == "stderr") "stderr" else "stdout"
+        if (normalizedStream == "stderr") {
+          stderrBuf.append(text)
+        } else {
+          stdoutBuf.append(text)
+        }
+        emitSandboxEvent(
+          type = normalizedStream,
+          requestId = cbRequestId ?: requestId,
+          stream = normalizedStream,
+          chunk = text,
+        )
+      }
+
+      override fun onComplete(cbRequestId: String?, exitCode: Int, errorMessage: String?) {
+        finalExitCode = exitCode
+        finalError = errorMessage
+        activeRequestId.compareAndSet(requestId, null)
+        emitSandboxEvent(
+          type = "complete",
+          requestId = cbRequestId ?: requestId,
+          exitCode = exitCode,
+          errorMessage = errorMessage,
+        )
+        if (completed.compareAndSet(false, true)) {
+          doneLatch.countDown()
+        }
+      }
+    }
+
+    service.execCommand(requestId, command, workspaceName, DEFAULT_EXEC_TIMEOUT_MS, null, callback)
+    val finished = doneLatch.await(310, TimeUnit.SECONDS)
+    activeRequestId.compareAndSet(requestId, null)
+
+    if (!finished) {
+      try {
+        service.cancelCommand(requestId)
+      } catch (_: Exception) {
+      }
+      if (stderrBuf.isNotEmpty()) stderrBuf.append('\n')
+      stderrBuf.append("Command timed out waiting for plugin response.")
+      finalExitCode = -1
+    } else if (finalExitCode != 0 && !finalError.isNullOrBlank() && stderrBuf.isEmpty()) {
+      stderrBuf.append(finalError)
+    }
+
+    return WritableNativeMap().apply {
+      putString("status", if (finalExitCode == 0) "ok" else "error")
+      putInt("exitCode", finalExitCode)
+      putString("stdout", stdoutBuf.toString())
+      putString("stderr", stderrBuf.toString())
+      putString("requestId", requestId)
+      putString("workspaceName", workspaceName)
+    }
+  }
+
+  private fun ensureBoundService(timeoutMs: Long = 5000L): IJarvisMiniLinuxService? {
+    val existing = boundService
+    if (existing != null && existing.asBinder().isBinderAlive) {
+      return existing
+    }
+    synchronized(bindLock) {
+      val recheck = boundService
+      if (recheck != null && recheck.asBinder().isBinderAlive) {
+        return recheck
+      }
+      val latch = CountDownLatch(1)
+      pendingBindLatch = latch
+      val intent = Intent(PLUGIN_SERVICE_ACTION).apply {
+        setPackage(PLUGIN_PACKAGE_NAME)
+        component = ComponentName(PLUGIN_PACKAGE_NAME, PLUGIN_SERVICE_CLASS)
+      }
+      val bindRequested = try {
+        reactContext.bindService(intent, pluginConnection, Context.BIND_AUTO_CREATE)
+      } catch (_: Exception) {
+        false
+      }
+      if (!bindRequested) {
+        pendingBindLatch = null
+        return null
+      }
+      try {
+        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+      } catch (_: InterruptedException) {
+      } finally {
+        pendingBindLatch = null
+      }
+      return boundService?.takeIf { it.asBinder().isBinderAlive }
+    }
+  }
+
+  private fun unbindPluginService() {
+    synchronized(bindLock) {
+      if (serviceBoundFlag || boundService != null) {
+        try {
+          reactContext.unbindService(pluginConnection)
+        } catch (_: Exception) {
+        }
+      }
+      boundService = null
+      serviceBoundFlag = false
+      pendingBindLatch?.countDown()
+      pendingBindLatch = null
+    }
+  }
+
+  private fun sanitizeRelativeWorkspaceName(workspaceName: String?): String {
+    val trimmed = workspaceName?.trim().orEmpty().replace('\\', '/')
+    if (trimmed.isEmpty()) return "default"
+    if (trimmed.startsWith("/")) {
+      throw SecurityException("Absolute workspace path is not allowed: $workspaceName")
+    }
+    if (trimmed.split('/').any { it == ".." || it == "." }) {
+      throw SecurityException("Path traversal is not allowed in workspaceName: $workspaceName")
+    }
+    return trimmed
+  }
+
+  private fun emitSandboxEvent(
+    type: String,
+    requestId: String,
+    stream: String? = null,
+    chunk: String? = null,
+    exitCode: Int? = null,
+    errorMessage: String? = null,
+  ) {
+    if (!reactContext.hasActiveReactInstance()) return
+    val payload: WritableMap = Arguments.createMap().apply {
+      putString("type", type)
+      putString("requestId", requestId)
+      if (stream != null) putString("stream", stream)
+      if (chunk != null) putString("chunk", chunk)
+      if (exitCode != null) putInt("exitCode", exitCode)
+      if (errorMessage != null) putString("errorMessage", errorMessage)
+    }
+    reactContext
+      .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+      .emit(SANDBOX_EVENT_NAME, payload)
+  }
+
+  private fun buildPluginStatusMap(
+    installed: Boolean,
+    bound: Boolean,
+    rootfsReady: Boolean,
+    pythonVersion: String?,
+    nodeVersion: String?,
+    gitVersion: String?,
+    pluginVersion: String?,
+    abi: String,
+    nativeBinariesReady: Boolean,
+  ): WritableNativeMap {
+    return WritableNativeMap().apply {
+      putBoolean("installed", installed)
+      putBoolean("bound", bound)
+      putBoolean("rootfsReady", rootfsReady)
+      putBoolean("nativeBinariesReady", nativeBinariesReady)
+      putString("abi", abi)
+      if (pythonVersion != null) putString("pythonVersion", pythonVersion) else putNull("pythonVersion")
+      if (nodeVersion != null) putString("nodeVersion", nodeVersion) else putNull("nodeVersion")
+      if (gitVersion != null) putString("gitVersion", gitVersion) else putNull("gitVersion")
+      if (pluginVersion != null) putString("pluginVersion", pluginVersion) else putNull("pluginVersion")
     }
   }
 
@@ -383,6 +875,10 @@ class JarvisSandboxModule(
 
   companion object {
     const val PLUGIN_PACKAGE_NAME = "cn.trumpcard.jarvis.minilinux"
+    const val PLUGIN_SERVICE_CLASS = "cn.trumpcard.jarvis.minilinux.MiniLinuxService"
+    const val PLUGIN_SERVICE_ACTION = "cn.trumpcard.jarvis.minilinux.ACTION_MINILINUX_SERVICE"
+    const val SANDBOX_EVENT_NAME = "JarvisSandboxEvent"
+    private const val DEFAULT_EXEC_TIMEOUT_MS = 60_000
     private const val MAX_READ_BYTES = 1024 * 1024L
   }
 }

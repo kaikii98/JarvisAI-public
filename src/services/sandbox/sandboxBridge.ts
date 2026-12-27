@@ -23,10 +23,39 @@ export interface SandboxStatus {
   isEmulatorAbi: boolean;
   pluginPackage: string;
   pluginInstalled: boolean;
+  pluginBound?: boolean;
+  rootfsReady?: boolean;
   pluginVersion: string | null;
   workspacePath: string;
   envConfig: SandboxEnvConfig;
   foregroundServiceRunning: boolean;
+}
+
+export interface PluginStatus {
+  installed: boolean;
+  bound: boolean;
+  rootfsReady: boolean;
+  pythonVersion: string | null;
+  nodeVersion: string | null;
+  gitVersion: string | null;
+  pluginVersion?: string | null;
+  abi?: string;
+  nativeBinariesReady?: boolean;
+}
+
+export interface BootstrapResult {
+  ok: boolean;
+  exitCode: number;
+  errorMessage: string | null;
+}
+
+export interface JarvisSandboxEvent {
+  type: 'stdout' | 'stderr' | 'complete';
+  requestId: string;
+  stream?: 'stdout' | 'stderr';
+  chunk?: string;
+  exitCode?: number;
+  errorMessage?: string | null;
 }
 
 export interface SandboxFileEntry {
@@ -56,6 +85,8 @@ export interface SandboxExecResult {
   pluginPackage: string;
   primaryAbi: string;
   cwd: string;
+  requestId?: string;
+  workspaceName?: string;
 }
 
 interface NativeJarvisSandboxSpec {
@@ -65,11 +96,17 @@ interface NativeJarvisSandboxSpec {
     isEmulatorAbi: boolean;
     pluginPackage: string;
     pluginInstalled: boolean;
+    pluginBound?: boolean;
+    rootfsReady?: boolean;
     pluginVersion: string | null;
     workspacePath: string;
     envConfig: SandboxEnvConfig;
     foregroundServiceRunning: boolean;
   }>;
+  getPluginStatus(): Promise<PluginStatus>;
+  bootstrapRuntime(): Promise<BootstrapResult>;
+  execCommand(command: string, workspaceName: string): Promise<SandboxExecResult>;
+  cancelCommand(): Promise<boolean>;
   listWorkspaceFiles(relPath: string): Promise<SandboxFileEntry[]>;
   readWorkspaceFile(relPath: string): Promise<string>;
   writeWorkspaceFile(relPath: string, content: string): Promise<SandboxWriteResult>;
@@ -79,6 +116,8 @@ interface NativeJarvisSandboxSpec {
 }
 
 export const MINI_LINUX_PLUGIN_PACKAGE = 'cn.trumpcard.jarvis.minilinux';
+export const MINI_LINUX_RELEASES_URL =
+  'https://github.com/marcuslong0618/jarvis-minilinux-plugin/releases';
 
 function getNativeModule(): NativeJarvisSandboxSpec | null {
   if (Platform.OS !== 'android') {
@@ -97,6 +136,8 @@ function createUnsupportedStatus(): SandboxStatus {
     isEmulatorAbi: false,
     pluginPackage: MINI_LINUX_PLUGIN_PACKAGE,
     pluginInstalled: false,
+    pluginBound: false,
+    rootfsReady: false,
     pluginVersion: null,
     workspacePath: '/workspace (仅 Android 原生工程可用)',
     envConfig: {
@@ -125,11 +166,77 @@ export async function getSandboxStatus(): Promise<SandboxStatus> {
     isEmulatorAbi: Boolean(raw.isEmulatorAbi),
     pluginPackage: raw.pluginPackage || MINI_LINUX_PLUGIN_PACKAGE,
     pluginInstalled: Boolean(raw.pluginInstalled),
+    pluginBound: Boolean(raw.pluginBound),
+    rootfsReady: Boolean(raw.rootfsReady),
     pluginVersion: raw.pluginVersion ?? null,
     workspacePath: raw.workspacePath,
     envConfig: raw.envConfig ?? {},
     foregroundServiceRunning: Boolean(raw.foregroundServiceRunning),
   };
+}
+
+export async function getPluginStatus(): Promise<PluginStatus> {
+  const mod = getNativeModule();
+  if (!mod || typeof mod.getPluginStatus !== 'function') {
+    return {
+      installed: false,
+      bound: false,
+      rootfsReady: false,
+      pythonVersion: null,
+      nodeVersion: null,
+      gitVersion: null,
+    };
+  }
+  return mod.getPluginStatus();
+}
+
+export async function bootstrapRuntime(): Promise<BootstrapResult> {
+  const mod = getNativeModule();
+  if (!mod || typeof mod.bootstrapRuntime !== 'function') {
+    throw new Error('当前平台不支持 Android 原生 Mini-Linux 插件初始化。');
+  }
+  return mod.bootstrapRuntime();
+}
+
+export async function execCommand(
+  command: string,
+  workspaceName = 'default',
+): Promise<SandboxExecResult> {
+  const mod = getNativeModule();
+  if (!mod || typeof mod.execCommand !== 'function') {
+    return {
+      status: 'unsupported_platform',
+      exitCode: -1,
+      stdout: '',
+      stderr: '当前运行环境不支持 Android 原生沙盒插件调用。',
+      pluginPackage: MINI_LINUX_PLUGIN_PACKAGE,
+      primaryAbi: Platform.OS,
+      cwd: workspaceName,
+    };
+  }
+  return mod.execCommand(command, workspaceName);
+}
+
+export async function cancelCommand(): Promise<boolean> {
+  const mod = getNativeModule();
+  if (!mod || typeof mod.cancelCommand !== 'function') {
+    return false;
+  }
+  return mod.cancelCommand();
+}
+
+export function subscribeSandboxEvents(
+  onEvent: (event: JarvisSandboxEvent) => void,
+): () => void {
+  const mod = getNativeModule();
+  if (!mod) {
+    return () => undefined;
+  }
+  const emitter = new NativeEventEmitter(NativeModules.JarvisSandbox);
+  const sub = emitter.addListener('JarvisSandboxEvent', (raw) => {
+    onEvent(raw as JarvisSandboxEvent);
+  });
+  return () => sub.remove();
 }
 
 export async function listWorkspaceFiles(relPath = ''): Promise<SandboxFileEntry[]> {

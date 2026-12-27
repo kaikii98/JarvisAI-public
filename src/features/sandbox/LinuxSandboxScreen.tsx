@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,11 +16,27 @@ import { router } from 'expo-router';
 import { Button, GroupedSection, Row, Screen } from '@/components/ui';
 import { radii, spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
+import {
+  bootstrapRuntime,
+  cancelCommand,
+  execCommand,
+  getPluginStatus,
+  MINI_LINUX_RELEASES_URL,
+  type PluginStatus,
+  subscribeSandboxEvents,
+} from '@/services/sandbox/sandboxBridge';
 import { useSandboxStore } from '@/stores/sandboxStore';
+
+const QUICK_COMMANDS = ['python3 -V', 'node -v', 'git --version', 'ls -la'] as const;
+const TERMINAL_FONT = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
 function formatRuntimeValue(
   runtime: { available: boolean; version: string | null } | undefined,
+  pluginVer?: string | null,
 ): string {
+  if (pluginVer) {
+    return pluginVer;
+  }
   if (!runtime || !runtime.available) {
     return '未就绪（需插件）';
   }
@@ -52,17 +70,131 @@ export function LinuxSandboxScreen() {
   const stopForegroundTask = useSandboxStore((s) => s.stopForegroundTask);
   const clearSelectedFile = useSandboxStore((s) => s.clearSelectedFile);
 
-  const [installGuideVisible, setInstallGuideVisible] = useState(false);
+  const [pluginStatus, setPluginStatus] = useState<PluginStatus | null>(null);
+  const [terminalLog, setTerminalLog] = useState<string>('');
+  const [commandInput, setCommandInput] = useState<string>('python3 -V && node -v && git --version');
+  const [bootstrapping, setBootstrapping] = useState<boolean>(false);
+  const [runningCmd, setRunningCmd] = useState<boolean>(false);
   const [newFileModalVisible, setNewFileModalVisible] = useState(false);
   const [newFileName, setNewFileName] = useState('hello.py');
   const [newFileContent, setNewFileContent] = useState('print("Hello from JarvisAI /workspace")\n');
 
+  const logScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const isMountedRef = useRef(true);
+
   useEffect(() => {
-    void refreshStatus().then(() => loadFiles(''));
-  }, [loadFiles, refreshStatus]);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const appendLog = useCallback((chunk: string) => {
+    if (!isMountedRef.current) return;
+    setTerminalLog((prev) => {
+      const next = prev + chunk;
+      return next.length > 64_000 ? next.slice(next.length - 64_000) : next;
+    });
+  }, []);
+
+  const refreshAll = useCallback(async (relPath = currentRelPath) => {
+    const [nextStatus, pStatus] = await Promise.all([
+      refreshStatus(),
+      getPluginStatus().catch(() => null),
+      loadFiles(relPath),
+    ]);
+    if (!isMountedRef.current) return;
+    if (nextStatus.supported && nextStatus.platform === 'android') {
+      setPluginStatus(pStatus);
+    } else {
+      setPluginStatus(null);
+    }
+  }, [currentRelPath, loadFiles, refreshStatus]);
+
+  useEffect(() => {
+    void refreshAll('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = subscribeSandboxEvents((event) => {
+      if (event.type === 'stdout' || event.type === 'stderr') {
+        if (event.chunk) {
+          appendLog(event.chunk);
+        }
+      } else if (event.type === 'complete') {
+        const suffix =
+          event.exitCode === 0
+            ? '\n[exit 0]\n'
+            : `\n[exit ${event.exitCode ?? -1}]${event.errorMessage ? ` ${event.errorMessage}` : ''}\n`;
+        appendLog(suffix);
+      }
+    });
+    return unsubscribe;
+  }, [appendLog]);
 
   const handleRefresh = () => {
-    void refreshStatus().then(() => loadFiles(currentRelPath));
+    void refreshAll();
+  };
+
+  const handleOpenReleases = async () => {
+    try {
+      await Linking.openURL(MINI_LINUX_RELEASES_URL);
+    } catch (err) {
+      Alert.alert(
+        '无法打开链接',
+        err instanceof Error ? err.message : MINI_LINUX_RELEASES_URL,
+      );
+    }
+  };
+
+  const handleBootstrap = async () => {
+    if (bootstrapping || runningCmd) return;
+    setBootstrapping(true);
+    appendLog('\n$ bootstrapRuntime (Alpine 3.21 + Python / Node / Git)\n');
+    try {
+      const res = await bootstrapRuntime();
+      if (!res.ok) {
+        Alert.alert('初始化失败', res.errorMessage ?? `退出码 ${res.exitCode}`);
+      }
+      await refreshAll();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '初始化失败';
+      appendLog(`[error] ${msg}\n`);
+      Alert.alert('初始化失败', msg);
+    } finally {
+      setBootstrapping(false);
+    }
+  };
+
+  const handleRunCommand = async (rawCmd?: string) => {
+    const cmd = (rawCmd ?? commandInput).trim();
+    if (!cmd || runningCmd || bootstrapping) return;
+    setRunningCmd(true);
+    appendLog(`\n$ ${cmd}\n`);
+    try {
+      const res = await execCommand(cmd, 'default');
+      if (res.status !== 'ok' && res.stderr && !terminalLog.endsWith(res.stderr)) {
+        // Fallback output if event stream missed final error
+        if (res.exitCode !== 0 && res.stderr) {
+          appendLog(`${res.stderr}\n`);
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '命令执行失败';
+      appendLog(`[error] ${msg}\n`);
+    } finally {
+      setRunningCmd(false);
+    }
+  };
+
+  const handleCancelCommand = async () => {
+    try {
+      await cancelCommand();
+      appendLog('\n[cancelled]\n');
+    } catch {
+      // Ignore cancel errors
+    }
   };
 
   const handleGoParent = () => {
@@ -89,6 +221,9 @@ export function LinuxSandboxScreen() {
 
   const runtimes = status?.envConfig?.runtimes;
   const isAndroidSupported = status ? status.supported && status.platform === 'android' : false;
+  const pluginInstalled = Boolean(pluginStatus?.installed ?? status?.pluginInstalled);
+  const pluginBound = Boolean(pluginStatus?.bound ?? status?.pluginBound);
+  const isRootfsReady = Boolean(pluginStatus?.rootfsReady ?? status?.rootfsReady);
   const nonAndroidPlatformLabel =
     status?.platform === 'ios'
       ? 'iOS（仅 Android 支持本地沙盒）'
@@ -114,8 +249,12 @@ export function LinuxSandboxScreen() {
           value={
             status
               ? isAndroidSupported
-                ? status.pluginInstalled
-                  ? `已就绪${status.pluginVersion ? ` · v${status.pluginVersion}` : ''}`
+                ? pluginInstalled
+                  ? isRootfsReady
+                    ? `READY${pluginStatus?.pluginVersion ?? status.pluginVersion ? ` · v${pluginStatus?.pluginVersion ?? status.pluginVersion}` : ''}`
+                    : pluginBound
+                      ? '已连接插件（待初始化 rootfs）'
+                      : '已安装插件（连接中）'
                   : '仅工作区就绪（插件未安装）'
                 : '仅 Android 支持'
               : '检测中…'
@@ -159,22 +298,22 @@ export function LinuxSandboxScreen() {
           testID="sandbox-non-android-card"
         >
           <Text style={[styles.guideTitle, { color: theme.colors.text }]}>
-            当前平台不支持本地沙盒
+            本地 Mini-Linux 沙盒仅支持 Android
           </Text>
           <Text style={[styles.guideDesc, { color: theme.colors.textSecondary }]}>
-            本地 Mini-Linux 沙盒目前仅支持 Android（arm64-v8a / x86_64）；iOS 端可正常使用云端对话或连接桌面端执行任务。
+            本地 Mini-Linux 沙盒目前仅支持 Android，iOS 请使用远程桌面桥接。
           </Text>
           <View style={styles.guideActions}>
             <Button
               onPress={() => router.push('/pc-bridge')}
               testID="sandbox-connect-desktop-btn"
-              title="前往配置 / 连接桌面端"
+              title="前往远程桌面桥接"
             />
           </View>
         </View>
       ) : null}
 
-      {status && isAndroidSupported && !status.pluginInstalled ? (
+      {status && isAndroidSupported && !pluginInstalled ? (
         <View
           style={[
             styles.guideCard,
@@ -189,18 +328,178 @@ export function LinuxSandboxScreen() {
             Mini-Linux 插件尚未安装
           </Text>
           <Text style={[styles.guideDesc, { color: theme.colors.textSecondary }]}>
-            主程序保持纯 Apache-2.0 协议。若需在手机本地运行 Python / Node / Git 与 Shell 命令，请安装独立可选插件 APK（包名：
-            {status.pluginPackage}，匹配架构：{status.primaryAbi}）。
+            主程序保持纯 Apache-2.0 协议。若需在手机本地运行 Python / Node / Git 与 Shell 命令，请安装独立开源插件 APK（包名：
+            {status.pluginPackage}，架构：{status.primaryAbi}）。
           </Text>
           <View style={styles.guideActions}>
             <Button
-              onPress={() => setInstallGuideVisible(true)}
+              onPress={() => void handleOpenReleases()}
               testID="sandbox-install-guide-button"
-              title="一键安装引导"
+              title="前往下载插件 APK"
             />
             <Button
               onPress={handleRefresh}
+              testID="sandbox-recheck-button"
               title="重新检测"
+              variant="secondary"
+            />
+          </View>
+        </View>
+      ) : null}
+
+      {status && isAndroidSupported && pluginInstalled && !isRootfsReady ? (
+        <View
+          style={[
+            styles.guideCard,
+            {
+              backgroundColor: theme.colors.card,
+              borderColor: theme.colors.cardBorder,
+            },
+          ]}
+          testID="sandbox-bootstrap-card"
+        >
+          <Text style={[styles.guideTitle, { color: theme.colors.text }]}>
+            插件已就绪，需要初始化 Alpine Mini-Linux
+          </Text>
+          <Text style={[styles.guideDesc, { color: theme.colors.textSecondary }]}>
+            首次初始化将解压 Alpine 3.21 rootfs 并通过高可用镜像安装 Python 3.12 / Node 22 / Git。
+          </Text>
+          <View style={styles.guideActions}>
+            <Button
+              disabled={bootstrapping}
+              onPress={() => void handleBootstrap()}
+              testID="sandbox-bootstrap-button"
+              title={
+                bootstrapping
+                  ? '正在初始化…'
+                  : '一键初始化 Mini-Linux（Python 3.12 / Node 22 / Git）'
+              }
+            />
+          </View>
+          <ScrollView
+            onContentSizeChange={() => logScrollRef.current?.scrollToEnd({ animated: true })}
+            ref={logScrollRef}
+            style={[
+              styles.terminalBox,
+              {
+                backgroundColor: theme.colors.codeBg,
+                borderColor: theme.colors.cardBorder,
+              },
+            ]}
+          >
+            <Text selectable style={[styles.terminalText, { color: theme.colors.text }]}>
+              {terminalLog || '等待初始化输出…'}
+            </Text>
+          </ScrollView>
+        </View>
+      ) : null}
+
+      {status && isAndroidSupported && pluginInstalled && isRootfsReady ? (
+        <View
+          style={[
+            styles.guideCard,
+            {
+              backgroundColor: theme.colors.card,
+              borderColor: theme.colors.cardBorder,
+            },
+          ]}
+          testID="sandbox-terminal-card"
+        >
+          <View style={styles.terminalHeaderRow}>
+            <View style={[styles.readyPill, { backgroundColor: theme.colors.primaryFill }]}>
+              <Text style={[styles.readyPillText, { color: theme.colors.primaryFillText }]}>
+                READY
+              </Text>
+            </View>
+            <Text numberOfLines={1} style={[styles.terminalVersions, { color: theme.colors.textSecondary }]}>
+              {[
+                pluginStatus?.pythonVersion ?? 'Python',
+                pluginStatus?.nodeVersion ?? 'Node',
+                pluginStatus?.gitVersion ?? 'Git',
+              ].join(' · ')}
+            </Text>
+          </View>
+
+          <ScrollView
+            onContentSizeChange={() => logScrollRef.current?.scrollToEnd({ animated: true })}
+            ref={logScrollRef}
+            style={[
+              styles.terminalBox,
+              {
+                backgroundColor: theme.colors.codeBg,
+                borderColor: theme.colors.cardBorder,
+              },
+            ]}
+          >
+            <Text selectable style={[styles.terminalText, { color: theme.colors.text }]}>
+              {terminalLog || 'Mini-Linux 终端已就绪，输入命令或点击下方快捷胶囊执行。'}
+            </Text>
+          </ScrollView>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.quickChipsRow}
+          >
+            {QUICK_COMMANDS.map((cmd) => (
+              <Pressable
+                key={cmd}
+                onPress={() => {
+                  setCommandInput(cmd);
+                  void handleRunCommand(cmd);
+                }}
+                style={[
+                  styles.quickChip,
+                  {
+                    borderColor: theme.colors.cardBorder,
+                    backgroundColor: theme.colors.bg,
+                  },
+                ]}
+              >
+                <Text style={[styles.quickChipText, { color: theme.colors.text }]}>{cmd}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+
+          <TextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!runningCmd}
+            onChangeText={setCommandInput}
+            placeholder="输入 Shell 命令，例如 python3 -V"
+            placeholderTextColor={theme.colors.textTertiary}
+            style={[
+              styles.input,
+              styles.monoInput,
+              {
+                color: theme.colors.text,
+                borderColor: theme.colors.cardBorder,
+                backgroundColor: theme.colors.codeBg,
+              },
+            ]}
+            testID="sandbox-command-input"
+            value={commandInput}
+          />
+
+          <View style={styles.guideActions}>
+            <Button
+              disabled={runningCmd || !commandInput.trim()}
+              onPress={() => void handleRunCommand()}
+              testID="sandbox-exec-button"
+              title={runningCmd ? '执行中…' : '执行'}
+            />
+            {runningCmd ? (
+              <Button
+                onPress={() => void handleCancelCommand()}
+                testID="sandbox-cancel-button"
+                title="停止"
+                variant="secondary"
+              />
+            ) : null}
+            <Button
+              onPress={() => setTerminalLog('')}
+              testID="sandbox-clear-button"
+              title="清屏"
               variant="secondary"
             />
           </View>
@@ -211,17 +510,17 @@ export function LinuxSandboxScreen() {
         <Row
           icon={{ name: 'chevron.left.forwardslash.chevron.right', tone: 'blue' }}
           title="python3"
-          value={formatRuntimeValue(runtimes?.python3)}
+          value={formatRuntimeValue(runtimes?.python3, pluginStatus?.pythonVersion)}
         />
         <Row
           icon={{ name: 'cube', tone: 'green' }}
           title="node"
-          value={formatRuntimeValue(runtimes?.node)}
+          value={formatRuntimeValue(runtimes?.node, pluginStatus?.nodeVersion)}
         />
         <Row
           icon={{ name: 'arrow.triangle.branch', tone: 'orange' }}
           title="git"
-          value={formatRuntimeValue(runtimes?.git)}
+          value={formatRuntimeValue(runtimes?.git, pluginStatus?.gitVersion)}
         />
       </GroupedSection>
 
@@ -416,41 +715,6 @@ export function LinuxSandboxScreen() {
           </View>
         </View>
       </Modal>
-
-      <Modal
-        animationType="fade"
-        onRequestClose={() => setInstallGuideVisible(false)}
-        transparent
-        visible={installGuideVisible}
-      >
-        <View style={[styles.modalBackdrop, { backgroundColor: theme.colors.overlay }]}>
-          <View
-            style={[
-              styles.modalSheet,
-              {
-                backgroundColor: theme.colors.bg,
-                borderColor: theme.colors.cardBorder,
-              },
-            ]}
-          >
-            <Text style={[styles.modalTitle, { color: theme.colors.text }]}>
-              Mini-Linux 插件安装指引
-            </Text>
-            <Text style={[styles.guideDesc, { color: theme.colors.textSecondary }]}>
-              1. 确认设备架构：{status?.primaryAbi ?? 'arm64-v8a'}
-              {'\n'}2. 获取对应架构的插件包：`{status?.pluginPackage ?? 'cn.trumpcard.jarvis.minilinux'}`
-              {'\n'}3. 安装完成后返回本页点击「重新检测」，即可解锁本地 Shell / Python / Node / Git 执行能力。
-            </Text>
-            <Button
-              onPress={() => {
-                setInstallGuideVisible(false);
-                handleRefresh();
-              }}
-              title="我已了解，重新检测"
-            />
-          </View>
-        </View>
-      </Modal>
     </Screen>
   );
 }
@@ -473,8 +737,60 @@ const styles = StyleSheet.create({
   },
   guideActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
     marginTop: spacing.xs,
+  },
+  terminalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  readyPill: {
+    borderRadius: radii.small,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+  },
+  readyPillText: {
+    fontFamily: TERMINAL_FONT,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  terminalVersions: {
+    fontFamily: TERMINAL_FONT,
+    fontSize: 11,
+    flex: 1,
+  },
+  terminalBox: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.small,
+    padding: spacing.md,
+    minHeight: 160,
+    maxHeight: 240,
+  },
+  terminalText: {
+    fontFamily: TERMINAL_FONT,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  quickChipsRow: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+    paddingVertical: 2,
+  },
+  quickChip: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 999,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+  },
+  quickChipText: {
+    fontFamily: TERMINAL_FONT,
+    fontSize: 12,
+  },
+  monoInput: {
+    fontFamily: TERMINAL_FONT,
+    fontSize: 13,
   },
   workspaceHeader: {
     flexDirection: 'row',
@@ -555,7 +871,7 @@ const styles = StyleSheet.create({
     maxHeight: 320,
   },
   codeText: {
-    fontFamily: 'Courier',
+    fontFamily: TERMINAL_FONT,
     fontSize: 13,
     lineHeight: 18,
   },
