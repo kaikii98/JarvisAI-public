@@ -11,9 +11,9 @@
   <meta property="og:url" content="https://trumpcard.cn/" />
   <meta name="theme-color" content="#000000" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261227d" />
-  <script defer src="./config.js?v=20261227d"></script>
-  <script defer src="./app.js?v=20261227d"></script>
+  <link rel="stylesheet" href="./styles.css?v=20261227f" />
+  <script defer src="./config.js?v=20261227f"></script>
+  <script defer src="./app.js?v=20261227f"></script>
 </head>
 <body>
   <header class="nav">
@@ -252,7 +252,17 @@
                 <input id="nickInput" class="input" type="text" maxlength="24" placeholder="例如：Marcus" />
               </div>
 
-              <div id="turnstile-slot" class="turnstile-slot"></div>
+              <div class="form-group">
+                <label class="form-label" for="captchaInput" data-i18n="lbl_captcha">人机验证</label>
+                <div class="captcha-row">
+                  <input id="captchaInput" class="input" type="text" inputmode="numeric" maxlength="4" placeholder="输入右侧计算结果" autocomplete="off" />
+                  <button type="button" class="captcha-img-btn" id="captchaImgBtn" title="点击刷新验证码" aria-label="刷新图形验证码">
+                    <img id="captchaImg" class="captcha-img is-hidden" alt="算术验证码" />
+                    <span id="captchaLoading" class="captcha-loading">加载中...</span>
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm captcha-refresh-btn" id="captchaRefreshBtn" data-i18n="btn_captcha_refresh">换一张</button>
+                </div>
+              </div>
 
               <button type="submit" class="btn btn-primary btn-block" id="submitBtn" data-i18n="btn_submit">立即预注册并领取内测权益</button>
             </form>

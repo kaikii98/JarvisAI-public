@@ -3,7 +3,6 @@
 
   var runtimeConfig = window.JARVIS_CONFIG || {};
   var API_BASE = String(runtimeConfig.API_BASE || "https://api.trumpcard.cn").replace(/\/+$/, "");
-  var TURNSTILE_SITE_KEY = String(runtimeConfig.TURNSTILE_SITE_KEY || "").trim();
 
   var state = {
     lang: "zh",
@@ -15,8 +14,7 @@
     tier2Remaining: 80,
     otpCooldown: 0,
     otpTimer: null,
-    turnstileWidgetId: null,
-    turnstileToken: "",
+    captchaToken: "",
     deviceFingerprint: ""
   };
 
@@ -87,6 +85,8 @@
       lbl_otp: "6 位邮箱验证码",
       lbl_pwd: "设置密码（至少 8 位）",
       lbl_nick: "昵称（选填）",
+      lbl_captcha: "人机验证",
+      btn_captcha_refresh: "换一张",
       btn_submit: "立即预注册并领取内测权益",
       btn_submitting: "正在提交注册...",
       rec_done: "预注册成功 · 权益已到账",
@@ -227,6 +227,8 @@
       lbl_otp: "6-Digit Email Code",
       lbl_pwd: "Password (8+ chars)",
       lbl_nick: "Nickname (Optional)",
+      lbl_captcha: "Verification",
+      btn_captcha_refresh: "Refresh",
       btn_submit: "Pre-Register & Claim Perks",
       btn_submitting: "Submitting...",
       rec_done: "Pre-Registration Complete",
@@ -448,166 +450,52 @@
       });
   }
 
-  var turnstileLoadTimer = null;
+  function fetchMathCaptcha() {
+    var img = el("captchaImg");
+    var loading = el("captchaLoading");
+    var input = el("captchaInput");
+    state.captchaToken = "";
+    if (input) input.value = "";
+    if (img) {
+      img.classList.add("is-hidden");
+      img.removeAttribute("src");
+    }
+    if (loading) {
+      loading.textContent = state.lang === "zh" ? "加载中..." : "Loading...";
+      loading.classList.remove("is-hidden");
+    }
 
-  function renderTurnstileStatus(text, isError) {
-    var slot = el("turnstile-slot");
-    if (!slot) return;
-    slot.innerHTML = "";
-    var p = document.createElement("p");
-    p.className = isError ? "turnstile-error" : "turnstile-status";
-    p.textContent = text;
-    slot.appendChild(p);
-    if (isError) {
-      var retryBtn = document.createElement("button");
-      retryBtn.type = "button";
-      retryBtn.className = "btn btn-secondary btn-sm";
-      retryBtn.textContent = state.lang === "zh" ? "点击重试" : "Retry";
-      retryBtn.addEventListener("click", function () {
-        state.turnstileWidgetId = null;
-        state.turnstileToken = "";
-        initTurnstile(true);
+    return fetch(API_BASE + "/v1/auth/captcha", {
+      method: "GET",
+      cache: "no-store"
+    })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error("captcha_http_" + resp.status);
+        return resp.json();
+      })
+      .then(function (data) {
+        if (!data || !data.captcha_token || !data.svg_data_uri) {
+          throw new Error("invalid_captcha_payload");
+        }
+        state.captchaToken = String(data.captcha_token);
+        if (img) {
+          img.src = String(data.svg_data_uri);
+          img.classList.remove("is-hidden");
+        }
+        if (loading) {
+          loading.classList.add("is-hidden");
+        }
+      })
+      .catch(function () {
+        state.captchaToken = "";
+        if (img) {
+          img.classList.add("is-hidden");
+        }
+        if (loading) {
+          loading.textContent = state.lang === "zh" ? "点击重试" : "Retry";
+          loading.classList.remove("is-hidden");
+        }
       });
-      slot.appendChild(retryBtn);
-    }
-  }
-
-  function clearTurnstileTimer() {
-    if (turnstileLoadTimer) {
-      clearTimeout(turnstileLoadTimer);
-      turnstileLoadTimer = null;
-    }
-  }
-
-  function initTurnstile(forceReload) {
-    var slot = el("turnstile-slot");
-    if (!slot) return;
-    if (!TURNSTILE_SITE_KEY) {
-      slot.innerHTML = "";
-      slot.classList.add("is-hidden");
-      return;
-    }
-    slot.classList.remove("is-hidden");
-    clearTurnstileTimer();
-    renderTurnstileStatus(
-      state.lang === "zh" ? "正在加载人机验证..." : "Loading human verification...",
-      false
-    );
-
-    turnstileLoadTimer = setTimeout(function () {
-      if (!slot.querySelector("iframe") && !state.turnstileToken) {
-        renderTurnstileStatus(
-          state.lang === "zh"
-            ? "人机验证加载超时（8 秒未响应），请检查网络或广告拦截插件后重试。"
-            : "Verification timed out (8s). Please check network or ad-blockers and retry.",
-          true
-        );
-      }
-    }, 8000);
-
-    function mountWidget() {
-      if (!window.turnstile || typeof window.turnstile.render !== "function") {
-        clearTurnstileTimer();
-        renderTurnstileStatus(
-          state.lang === "zh"
-            ? "人机验证脚本初始化失败，请重试。"
-            : "Turnstile failed to initialize. Please retry.",
-          true
-        );
-        return;
-      }
-      if (state.turnstileWidgetId !== null) return;
-      try {
-        slot.innerHTML = "";
-        state.turnstileWidgetId = window.turnstile.render("#turnstile-slot", {
-          sitekey: TURNSTILE_SITE_KEY,
-          theme: "dark",
-          size: "flexible",
-          callback: function (token) {
-            clearTurnstileTimer();
-            state.turnstileToken = token || "";
-          },
-          "expired-callback": function () {
-            state.turnstileToken = "";
-          },
-          "error-callback": function (errorCode) {
-            clearTurnstileTimer();
-            state.turnstileToken = "";
-            state.turnstileWidgetId = null;
-            var codeStr = errorCode ? " (" + String(errorCode) + ")" : "";
-            renderTurnstileStatus(
-              state.lang === "zh"
-                ? "人机验证组件异常" + codeStr + "，请点击重试。"
-                : "Verification error" + codeStr + ". Please retry.",
-              true
-            );
-          },
-          "timeout-callback": function () {
-            clearTurnstileTimer();
-            state.turnstileToken = "";
-            state.turnstileWidgetId = null;
-            renderTurnstileStatus(
-              state.lang === "zh"
-                ? "人机验证交互超时，请点击重试。"
-                : "Verification challenge timed out. Please retry.",
-              true
-            );
-          }
-        });
-      } catch (err) {
-        clearTurnstileTimer();
-        state.turnstileWidgetId = null;
-        var msg = err && err.message ? String(err.message) : "render_error";
-        renderTurnstileStatus(
-          state.lang === "zh"
-            ? "人机验证渲染失败（" + msg + "），请点击重试。"
-            : "Verification render failed (" + msg + "). Please retry.",
-          true
-        );
-      }
-    }
-
-    if (!forceReload && window.turnstile && typeof window.turnstile.render === "function") {
-      mountWidget();
-      return;
-    }
-
-    var oldScript = document.getElementById("cf-turnstile-api");
-    if (oldScript && oldScript.parentNode) {
-      oldScript.parentNode.removeChild(oldScript);
-    }
-
-    var script = document.createElement("script");
-    script.id = "cf-turnstile-api";
-    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-    script.async = true;
-    script.defer = true;
-    script.onload = function () {
-      if (window.turnstile && typeof window.turnstile.ready === "function") {
-        window.turnstile.ready(mountWidget);
-      } else {
-        mountWidget();
-      }
-    };
-    script.onerror = function () {
-      clearTurnstileTimer();
-      renderTurnstileStatus(
-        state.lang === "zh"
-          ? "人机验证脚本加载失败（可能被网络或插件拦截），请点击重试。"
-          : "Failed to load verification script. Check network or extensions and retry.",
-        true
-      );
-    };
-    document.head.appendChild(script);
-  }
-
-  function resetTurnstileIfNeeded() {
-    if (TURNSTILE_SITE_KEY && window.turnstile && state.turnstileWidgetId !== null) {
-      try {
-        window.turnstile.reset(state.turnstileWidgetId);
-      } catch (_) {}
-      state.turnstileToken = "";
-    }
   }
 
   function applyLang() {
@@ -623,6 +511,10 @@
       }
     });
     el("langToggle").textContent = state.lang === "zh" ? "EN" : "中文";
+    var captchaInputEl = el("captchaInput");
+    if (captchaInputEl) {
+      captchaInputEl.placeholder = state.lang === "zh" ? "输入右侧计算结果" : "Enter result";
+    }
     renderSeats();
   }
 
@@ -679,6 +571,17 @@
     updateCountdown();
   });
 
+  if (el("captchaImgBtn")) {
+    el("captchaImgBtn").addEventListener("click", function () {
+      fetchMathCaptcha();
+    });
+  }
+  if (el("captchaRefreshBtn")) {
+    el("captchaRefreshBtn").addEventListener("click", function () {
+      fetchMathCaptcha();
+    });
+  }
+
   el("sendOtpBtn").addEventListener("click", function () {
     setError("");
     var email = el("emailInput").value.trim().toLowerCase();
@@ -686,8 +589,13 @@
       setError(state.lang === "zh" ? "请输入有效的邮箱地址" : "Please enter a valid email address");
       return;
     }
-    if (TURNSTILE_SITE_KEY && !state.turnstileToken) {
-      setError(state.lang === "zh" ? "请先完成 Cloudflare Turnstile 人机验证" : "Please complete the Turnstile check");
+    var captchaAnswer = el("captchaInput") ? el("captchaInput").value.trim() : "";
+    if (!state.captchaToken) {
+      setError(state.lang === "zh" ? "请先等待或点击刷新图形验证码" : "Please load the verification image first");
+      return;
+    }
+    if (!/^\d{1,4}$/.test(captchaAnswer)) {
+      setError(state.lang === "zh" ? "请输入右侧图形算术计算结果" : "Please enter the math verification result");
       return;
     }
 
@@ -697,12 +605,11 @@
     var payload = {
       email: email,
       purpose: "register",
+      captcha_token: state.captchaToken,
+      captcha_answer: captchaAnswer,
       website: hp.website,
       hp_field: hp.hp_field
     };
-    if (state.turnstileToken) {
-      payload.turnstile_token = state.turnstileToken;
-    }
 
     fetch(API_BASE + "/v1/auth/send-otp", {
       method: "POST",
@@ -724,17 +631,17 @@
             return;
           }
           btn.disabled = false;
-          resetTurnstileIfNeeded();
+          fetchMathCaptcha();
           setError(parseApiError(res.data, state.lang === "zh" ? "验证码发送失败，请稍后再试" : "Failed to send code"));
           return;
         }
         var cd = Number(res.data.cooldown_seconds || 60);
         startOtpCooldown(cd);
-        resetTurnstileIfNeeded();
+        fetchMathCaptcha();
         showToast(
           state.lang === "zh"
-            ? "验证码已发送至 " + email + "，请查收邮件"
-            : "Verification code sent to " + email
+            ? "验证码已发送至 " + email + "，请填写新图形验证码完成注册"
+            : "Verification code sent to " + email + ". Enter the refreshed math code to register."
         );
       })
       .catch(function () {
@@ -750,6 +657,7 @@
     var otp = el("otpInput").value.trim();
     var pwd = el("pwdInput").value;
     var nick = el("nickInput").value.trim();
+    var captchaAnswer = el("captchaInput") ? el("captchaInput").value.trim() : "";
 
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setError(state.lang === "zh" ? "请输入有效的邮箱地址" : "Please enter a valid email");
@@ -763,8 +671,12 @@
       setError(state.lang === "zh" ? "密码长度至少为 8 位" : "Password must be at least 8 characters");
       return;
     }
-    if (TURNSTILE_SITE_KEY && !state.turnstileToken) {
-      setError(state.lang === "zh" ? "请先完成 Cloudflare Turnstile 人机验证" : "Please complete the Turnstile check");
+    if (!state.captchaToken) {
+      setError(state.lang === "zh" ? "请先等待或点击刷新图形验证码" : "Please load the verification image first");
+      return;
+    }
+    if (!/^\d{1,4}$/.test(captchaAnswer)) {
+      setError(state.lang === "zh" ? "请输入右侧图形算术计算结果" : "Please enter the math verification result");
       return;
     }
 
@@ -781,12 +693,11 @@
       nickname: nick,
       device_fingerprint: state.deviceFingerprint,
       platform: "web",
+      captcha_token: state.captchaToken,
+      captcha_answer: captchaAnswer,
       website: hp.website,
       hp_field: hp.hp_field
     };
-    if (state.turnstileToken) {
-      payload.turnstile_token = state.turnstileToken;
-    }
 
     fetch(API_BASE + "/v1/auth/register", {
       method: "POST",
@@ -810,7 +721,7 @@
             setError(parseApiError(res.data, i18n[state.lang].full_desc));
             return;
           }
-          resetTurnstileIfNeeded();
+          fetchMathCaptcha();
           setError(parseApiError(res.data, state.lang === "zh" ? "预注册失败，请检查输入信息" : "Registration failed"));
           return;
         }
@@ -855,7 +766,7 @@
     el("otpInput").value = "";
     el("pwdInput").value = "";
     setError("");
-    resetTurnstileIfNeeded();
+    fetchMathCaptcha();
   });
 
   function copyTextWithFallback(text) {
@@ -947,7 +858,7 @@
   state.deviceFingerprint = computeFingerprint();
   renderSeats();
   applyLang();
-  initTurnstile();
+  fetchMathCaptcha();
   fetchPreregisterStats();
   updateCountdown();
   clearInterval(countdownTimer);

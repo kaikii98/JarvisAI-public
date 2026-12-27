@@ -571,31 +571,51 @@ button, input { font-family: inherit; }
 .input:focus { border-color: #ffffff; }
 .input::placeholder { color: var(--text-muted); }
 
-.turnstile-slot {
-  min-height: 68px;
-  margin-bottom: 18px;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+.captcha-row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.captcha-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.captcha-img-btn {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  width: 148px;
+  height: 44px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: #0a0a0a;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  flex-shrink: 0;
+  overflow: hidden;
+  transition: border-color 0.2s ease;
 }
 
-.turnstile-status {
+.captcha-img-btn:hover {
+  border-color: #ffffff;
+}
+
+.captcha-img {
+  display: block;
+  width: 148px;
+  height: 44px;
+}
+
+.captcha-loading {
   font-size: 12px;
   color: var(--text-secondary);
-  text-align: center;
 }
 
-.turnstile-error {
-  font-size: 12px;
-  color: #fca5a5;
-  text-align: center;
-  line-height: 1.5;
+.captcha-refresh-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .guide-step-badge {
@@ -619,11 +639,7 @@ button, input { font-family: inherit; }
   margin-top: 10px;
 }
 
-.turnstile-hint {
-  font-size: 12px;
-  color: var(--text-muted);
-  text-align: center;
-}
+/* minimal captcha helper spacing */
 
 .form-full-banner {
   padding: 16px;
