@@ -401,6 +401,16 @@ export default function CodexWorkbench({
               });
               updateTurn((turn) => ({ ...turn, status: "awaiting_approval" }), "awaiting_approval");
             } else if (type === "status") {
+              if (data.thread_id) {
+                const recreatedThreadId = String(data.thread_id);
+                setThreads((prev) =>
+                  prev.map((t) =>
+                    t.id === threadKey
+                      ? { ...t, codexThreadId: recreatedThreadId }
+                      : t,
+                  ),
+                );
+              }
               updateTurn((turn) => ({ ...turn, status: "running" }), "running");
             } else if (type === "thinking") {
               const chunk = String(data.text || "");

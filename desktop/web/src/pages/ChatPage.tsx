@@ -477,6 +477,8 @@ export default function ChatPage({
             onEvent: ({ type, data }) => {
               if (type === "session") {
                 if (data.run_id) setStreamRunId(String(data.run_id));
+              } else if (type === "status") {
+                if (data.thread_id) setCodexThreadId(String(data.thread_id));
               } else if (type === "tool_call") {
                 const phase = String(data.phase || "tool");
                 const item = (data.item as Record<string, unknown>) || {};

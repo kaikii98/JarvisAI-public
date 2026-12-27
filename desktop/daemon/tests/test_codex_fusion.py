@@ -495,3 +495,158 @@ def test_sse_keepalive_emits_comment_frames_without_cancelling_stream() -> None:
     assert "event: session" in out
     assert "event: delta" in out
     assert "event: done" in out
+
+
+def test_codex_app_server_auto_recreates_thread_on_thread_not_found(
+    client,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    desktop = client.app.state.desktop
+    ws = tmp_path / "ws_heal"
+    ws.mkdir()
+    desktop.store.update({"allowed_workspaces": [{"id": "ws_heal", "name": "WSHeal", "path": str(ws)}]})
+    monkeypatch.setattr(
+        "app.codex.app_server_bridge.resolve_runtime_hub_key",
+        lambda _d, model_id=None: "mem-only-hub-key",
+    )
+
+    mock_server = tmp_path / "mock_heal_server.py"
+    mock_server.write_text(
+        '''import json, sys
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    mid = msg.get("id")
+    method = msg.get("method")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"userAgent": "mock-codex/1.0"}})
+    elif method == "initialized":
+        continue
+    elif method == "thread/start":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": "thr_recreated_1"}}})
+    elif method == "turn/start":
+        tid = params.get("threadId")
+        if tid == "thr_stale_old":
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "thread not found: thr_stale_old"}})
+        else:
+            send({"jsonrpc": "2.0", "id": mid, "result": {"turn": {"id": "turn_healed_1"}}})
+            send({"jsonrpc": "2.0", "method": "item/agentMessage/delta", "params": {"delta": f"HEALED:{tid}"}})
+            send({"jsonrpc": "2.0", "method": "turn/completed", "params": {"status": "completed"}})
+''',
+        encoding="utf-8",
+    )
+
+    bridge = CodexAppServerBridge(desktop)
+    events: List[tuple] = []
+
+    async def _run(tid: str) -> None:
+        events.clear()
+        async for ev_name, data in bridge.stream_turn(
+            workspace_path=str(ws),
+            message="continue work",
+            thread_id=tid,
+            command_override=[sys.executable, str(mock_server)],
+        ):
+            events.append((ev_name, data))
+
+    asyncio.run(_run("thr_stale_old"))
+    status_events = [d for n, d in events if n == "status" and d.get("thread_recreated")]
+    assert len(status_events) == 1
+    assert status_events[0]["thread_id"] == "thr_recreated_1"
+    assert status_events[0]["previous_thread_id"] == "thr_stale_old"
+
+    done_events = [d for n, d in events if n == "done"]
+    assert len(done_events) == 1
+    assert done_events[0]["thread_id"] == "thr_recreated_1"
+    delta_text = "".join(d.get("text", "") for n, d in events if n == "delta")
+    assert "HEALED:thr_recreated_1" in delta_text
+
+    # Alias persisted on disk and resolved on subsequent calls (even with a fresh bridge instance)
+    fresh_bridge = CodexAppServerBridge(desktop)
+    assert fresh_bridge._resolve_thread_alias("thr_stale_old") == "thr_recreated_1"
+
+    async def _run_fresh(tid: str) -> None:
+        events.clear()
+        async for ev_name, data in fresh_bridge.stream_turn(
+            workspace_path=str(ws),
+            message="continue work 2",
+            thread_id=tid,
+            command_override=[sys.executable, str(mock_server)],
+        ):
+            events.append((ev_name, data))
+
+    asyncio.run(_run_fresh("thr_stale_old"))
+    assert [d for n, d in events if n == "status" and d.get("thread_recreated")] == []
+    assert [d for n, d in events if n == "done"][0]["thread_id"] == "thr_recreated_1"
+
+
+def test_codex_app_server_does_not_loop_when_retry_also_fails(
+    client,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    desktop = client.app.state.desktop
+    ws = tmp_path / "ws_fail"
+    ws.mkdir()
+    desktop.store.update({"allowed_workspaces": [{"id": "ws_fail", "name": "WSFail", "path": str(ws)}]})
+    monkeypatch.setattr(
+        "app.codex.app_server_bridge.resolve_runtime_hub_key",
+        lambda _d, model_id=None: "mem-only-hub-key",
+    )
+
+    mock_server = tmp_path / "mock_always_fail_server.py"
+    mock_server.write_text(
+        '''import json, sys
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    mid = msg.get("id")
+    method = msg.get("method")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"userAgent": "mock-codex/1.0"}})
+    elif method == "initialized":
+        continue
+    elif method == "thread/start":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": "thr_recreated_fail"}}})
+    elif method == "turn/start":
+        tid = params.get("threadId")
+        send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"thread not found: {tid}"}})
+''',
+        encoding="utf-8",
+    )
+
+    bridge = CodexAppServerBridge(desktop)
+    events: List[tuple] = []
+
+    async def _run() -> None:
+        async for ev_name, data in bridge.stream_turn(
+            workspace_path=str(ws),
+            message="fail twice",
+            thread_id="thr_stale_forever",
+            command_override=[sys.executable, str(mock_server)],
+        ):
+            events.append((ev_name, data))
+
+    asyncio.run(_run())
+    assert len([d for n, d in events if n == "status" and d.get("thread_recreated")]) == 1
+    errors = [d for n, d in events if n == "error"]
+    assert len(errors) == 1
+    assert errors[0]["code"] == "codex_turn_error"
+    assert "thr_recreated_fail" in errors[0]["message"]

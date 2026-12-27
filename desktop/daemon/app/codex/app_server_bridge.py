@@ -75,14 +75,79 @@ def _is_approval_request(msg: Dict[str, Any]) -> bool:
     )
 
 
+def _is_thread_not_found_error(detail: str) -> bool:
+    lower = str(detail or "").strip().lower()
+    if not lower:
+        return False
+    return (
+        "thread not found" in lower
+        or "thread_not_found" in lower
+        or ("thread" in lower and "not found" in lower)
+    )
+
+
 class CodexAppServerBridge:
     """Manages active ``codex app-server`` sessions and translates events to SSE."""
 
     def __init__(self, desktop: Any) -> None:
         self.desktop = desktop
         self._runs: Dict[str, CodexRun] = {}
+        self._thread_aliases: Dict[str, str] = {}
         self._lock = threading.RLock()
         self.active_model_id: Optional[str] = None
+
+    def _alias_file_path(self) -> Path:
+        return codex_home_dir(self.desktop.store.home) / "thread_aliases.json"
+
+    def _load_aliases_from_disk(self) -> Dict[str, str]:
+        try:
+            path = self._alias_file_path()
+            if not path.is_file():
+                return {}
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return {
+                    str(k): str(v)
+                    for k, v in raw.items()
+                    if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()
+                }
+        except Exception:
+            pass
+        return {}
+
+    def _resolve_thread_alias(self, thread_id: Optional[str]) -> Optional[str]:
+        clean = str(thread_id or "").strip()
+        if not clean:
+            return None
+        with self._lock:
+            if not self._thread_aliases:
+                self._thread_aliases.update(self._load_aliases_from_disk())
+            seen = set()
+            cur = clean
+            while cur in self._thread_aliases and cur not in seen:
+                seen.add(cur)
+                cur = self._thread_aliases[cur]
+            return cur
+
+    def _persist_thread_alias(self, old_thread_id: Optional[str], new_thread_id: str) -> None:
+        old_clean = str(old_thread_id or "").strip()
+        new_clean = str(new_thread_id or "").strip()
+        if not old_clean or not new_clean or old_clean == new_clean:
+            return
+        with self._lock:
+            if not self._thread_aliases:
+                self._thread_aliases.update(self._load_aliases_from_disk())
+            self._thread_aliases[old_clean] = new_clean
+            if len(self._thread_aliases) > 200:
+                for k in list(self._thread_aliases.keys())[: len(self._thread_aliases) - 200]:
+                    self._thread_aliases.pop(k, None)
+            snapshot = dict(self._thread_aliases)
+        try:
+            path = self._alias_file_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
 
     def status(self) -> Dict[str, Any]:
         info = locate_codex_binary(self.desktop.store.home, probe_version=True)
@@ -216,12 +281,13 @@ class CodexAppServerBridge:
         if proxy_token:
             safe_env["JARVIS_HUB_API_KEY"] = proxy_token
 
+        resolved_thread_id = self._resolve_thread_alias(thread_id)
         run = CodexRun(
             run_id=run_id,
             workspace=str(ws),
             sandbox_mode=sync_info["sandbox_mode"],
             approval_policy=sync_info["approval_policy"],
-            thread_id=thread_id,
+            thread_id=resolved_thread_id,
         )
         with self._lock:
             self._runs[run_id] = run
@@ -302,8 +368,7 @@ class CodexAppServerBridge:
             await wait_response(init_id)
             await run.send_json({"jsonrpc": "2.0", "method": "initialized", "params": {}})
 
-            # 2. thread/start (if not continuing an existing thread)
-            if not run.thread_id:
+            async def start_new_thread() -> str:
                 thr_id = next_id()
                 await run.send_json(
                     {
@@ -319,24 +384,59 @@ class CodexAppServerBridge:
                 )
                 thr_res = await wait_response(thr_id)
                 thread_obj = thr_res.get("thread") if isinstance(thr_res.get("thread"), dict) else {}
-                run.thread_id = str(thread_obj.get("id") or thr_res.get("threadId") or f"thr_{run_id}")
+                return str(thread_obj.get("id") or thr_res.get("threadId") or f"thr_{run_id}")
+
+            async def send_turn_start(prompt_text: str) -> int:
+                req_id = next_id()
+                await run.send_json(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "method": "turn/start",
+                        "params": {
+                            "threadId": run.thread_id,
+                            "input": [{"type": "text", "text": prompt_text}],
+                            "cwd": str(ws),
+                            "sandbox": run.sandbox_mode,
+                            "approvalPolicy": run.approval_policy,
+                        },
+                    }
+                )
+                return req_id
+
+            # 2. thread/start (if not continuing an existing thread)
+            if not run.thread_id:
+                run.thread_id = await start_new_thread()
 
             # 3. turn/start
-            turn_req_id = next_id()
-            await run.send_json(
-                {
-                    "jsonrpc": "2.0",
-                    "id": turn_req_id,
-                    "method": "turn/start",
-                    "params": {
-                        "threadId": run.thread_id,
-                        "input": [{"type": "text", "text": clean_msg}],
-                        "cwd": str(ws),
-                        "sandbox": run.sandbox_mode,
-                        "approvalPolicy": run.approval_policy,
-                    },
+            turn_req_id = await send_turn_start(clean_msg)
+            thread_recreated = False
+
+            async def recreate_thread_and_retry(reason: str) -> Optional[Dict[str, Any]]:
+                nonlocal turn_req_id, thread_recreated
+                if thread_recreated:
+                    return None
+                thread_recreated = True
+                old_thread_id = run.thread_id
+                LOGGER.warning(
+                    "codex thread %s not found (%s), auto-recreating thread for run %s",
+                    old_thread_id,
+                    redact_text(reason),
+                    run_id,
+                )
+                new_thread_id = await start_new_thread()
+                run.thread_id = new_thread_id
+                run.turn_id = None
+                self._persist_thread_alias(old_thread_id, new_thread_id)
+                retry_prompt = f"[系统提示：原会话已自动重建，请继续处理以下用户请求]\n\n{clean_msg}"
+                turn_req_id = await send_turn_start(retry_prompt)
+                return {
+                    "run_id": run_id,
+                    "thread_recreated": True,
+                    "previous_thread_id": old_thread_id,
+                    "thread_id": new_thread_id,
+                    "message": "原 Codex 会话已失效，已自动重建会话并继续执行",
                 }
-            )
 
             # 4. Event loop: forward deltas, tool calls, diffs, approvals, completion.
             while not run.interrupted:
@@ -352,6 +452,11 @@ class CodexAppServerBridge:
                 if msg.get("id") == turn_req_id and msg.get("error") is not None:
                     err = msg["error"]
                     detail = err.get("message") if isinstance(err, dict) else str(err)
+                    if _is_thread_not_found_error(str(detail)) and not thread_recreated:
+                        status_payload = await recreate_thread_and_retry(str(detail))
+                        if status_payload is not None:
+                            yield ("status", status_payload)
+                            continue
                     yield ("error", {"run_id": run_id, "code": "codex_turn_error", "message": redact_text(str(detail))})
                     return
 
@@ -435,7 +540,13 @@ class CodexAppServerBridge:
                     err_obj = params.get("error") if isinstance(params.get("error"), dict) else {}
                     will_retry = bool(params.get("willRetry", False))
                     if not will_retry:
-                        msg_err = redact_text(str(err_obj.get("message") or "Codex 引擎调用失败"))
+                        raw_err = str(err_obj.get("message") or "Codex 引擎调用失败")
+                        if _is_thread_not_found_error(raw_err) and not thread_recreated:
+                            status_payload = await recreate_thread_and_retry(raw_err)
+                            if status_payload is not None:
+                                yield ("status", status_payload)
+                                continue
+                        msg_err = redact_text(raw_err)
                         yield ("error", {"run_id": run_id, "code": "codex_upstream_error", "message": msg_err})
                         return
                 elif method == "turn/completed":
