@@ -118,7 +118,7 @@ interface NativeJarvisSandboxSpec {
 export const MINI_LINUX_PLUGIN_PACKAGE = 'cn.trumpcard.jarvis.minilinux';
 export const MINI_LINUX_RELEASES_URL =
   'https://github.com/marcuslong0618/jarvis-minilinux-plugin/releases';
-/** 可选直链（如后续接入 dl.trumpcard.cn），留空时自动回退到 MINI_LINUX_RELEASES_URL。 */
+/** 可选直链（预留后续指向 https://dl.trumpcard.cn/releases/plugins/jarvis-minilinux-plugin-v0.1.0-arm64-v8a.apk），留空时自动回退到 MINI_LINUX_RELEASES_URL。 */
 export const MINI_LINUX_DIRECT_APK_URL = '';
 
 export function getMiniLinuxDownloadUrl(): string {

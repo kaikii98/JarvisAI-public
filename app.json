@@ -84,7 +84,8 @@
       "expo-audio",
       "expo-video",
       "expo-sharing",
-      "./plugins/withJarvisSandbox"
+      "./plugins/withJarvisSandbox",
+      "./plugins/withAndroidApkInstaller"
     ],
     "experiments": {
       "typedRoutes": true

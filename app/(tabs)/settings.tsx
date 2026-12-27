@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -27,6 +28,7 @@ import { useJkgStore } from '@/stores/jkgStore';
 import { usePersonaStore } from '@/stores/personaStore';
 import { useProviderStore } from '@/stores/providerStore';
 import { useVoiceStore } from '@/stores/voiceStore';
+import { useAndroidUpdateStore } from '@/stores/androidUpdateStore';
 import type { SpeechRatePreset } from '@/services/voice/voiceSettings';
 import type { WebSearchMode } from '@/services/jai/types';
 import { getAppInfo } from '@/services/appInfo';
@@ -65,6 +67,7 @@ const WEB_SEARCH_MODE_OPTIONS: SegmentedControlOption<WebSearchMode>[] = [
 export default function SettingsScreen() {
   const theme = useColorTheme();
   const appInfo = getAppInfo();
+  const androidHasUpdate = useAndroidUpdateStore((s) => s.hasAvailableUpdate);
 
   const user = useAuthStore((state) => state.user);
   const authStatus = useAuthStore((state) => state.status);
@@ -220,8 +223,33 @@ export default function SettingsScreen() {
         <Row
           icon={{ name: 'info.circle.fill', tone: 'blue' }}
           onPress={() => router.push('/about')}
+          right={
+            Platform.OS === 'android' && androidHasUpdate ? (
+              <View style={styles.updateDotRow}>
+                <View
+                  accessibilityLabel="有可用更新"
+                  style={[
+                    styles.updateDot,
+                    { backgroundColor: theme.colors.danger },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.updateVersionText,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {appInfo.version ?? '未提供'}
+                </Text>
+              </View>
+            ) : undefined
+          }
           title="关于 JarvisAI"
-          value={appInfo.version ?? '未提供'}
+          value={
+            Platform.OS === 'android' && androidHasUpdate
+              ? undefined
+              : (appInfo.version ?? '未提供')
+          }
         />
         <Row
           icon={{ name: 'questionmark.circle.fill', tone: 'blue' }}
@@ -599,6 +627,19 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   modalItemText: {
+    ...typography.body,
+  },
+  updateDotRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  updateDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  updateVersionText: {
     ...typography.body,
   },
 });

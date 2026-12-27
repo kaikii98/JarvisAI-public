@@ -36,6 +36,7 @@ import {
   checkAndDownloadOtaUpdate,
   getOtaUpdateInfo,
 } from '@/services/updates/otaUpdateService';
+import { useAndroidUpdateStore } from '@/stores/androidUpdateStore';
 
 /**
  * 关于 JarvisAI。
@@ -50,7 +51,40 @@ export function AboutScreen({ info }: { info?: AppInfo }) {
   const [otaChecking, setOtaChecking] = useState(false);
   const [otaStatusText, setOtaStatusText] = useState<string | null>(null);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const androidHasUpdate = useAndroidUpdateStore((s) => s.hasAvailableUpdate);
+  const androidLatestVersion = useAndroidUpdateStore(
+    (s) => s.manifest?.version ?? null,
+  );
+  const androidPhase = useAndroidUpdateStore((s) => s.phase);
+  const checkAndroidManually = useAndroidUpdateStore((s) => s.checkManually);
   const year = new Date().getFullYear();
+
+  const handleCheckUpdate = async () => {
+    if (Platform.OS === 'android') {
+      if (androidPhase === 'checking') {
+        return;
+      }
+      setOtaStatusText('检查中...');
+      const res = await checkAndroidManually();
+      if (!res) {
+        setOtaStatusText(null);
+        return;
+      }
+      if (res.status === 'update-available' && res.manifest) {
+        setOtaStatusText(`发现 v${res.manifest.version}`);
+        return;
+      }
+      if (res.status === 'up-to-date') {
+        setOtaStatusText('已是最新');
+        Alert.alert('检查完成', res.message);
+        return;
+      }
+      setOtaStatusText('检查失败');
+      Alert.alert('检查更新失败', res.message || '检查失败，请稍后重试');
+      return;
+    }
+    await handleCheckOtaUpdate();
+  };
 
   const handleCheckOtaUpdate = async () => {
     if (otaChecking) {
@@ -118,7 +152,13 @@ export function AboutScreen({ info }: { info?: AppInfo }) {
   };
 
   const otaVersionPrefix = otaInfo.appVersion ? `v${otaInfo.appVersion} · ` : '';
-  const otaRowValue = `${otaVersionPrefix}${otaStatusText ?? otaInfo.statusLabel}`;
+  const androidStatusLabel = androidHasUpdate && androidLatestVersion
+    ? `发现 v${androidLatestVersion}`
+    : (otaStatusText ?? '检查更新');
+  const otaRowValue =
+    Platform.OS === 'android'
+      ? `${otaVersionPrefix}${androidStatusLabel}`
+      : `${otaVersionPrefix}${otaStatusText ?? otaInfo.statusLabel}`;
 
   const heroTint =
     theme.colorScheme === 'dark' ? theme.colors.bgElevated : theme.colors.bgSecondary;
@@ -153,9 +193,35 @@ export function AboutScreen({ info }: { info?: AppInfo }) {
       <GroupedSection title="应用信息">
         <Row title="应用版本" value={PROJECT_INFO.version} />
         <Row
-          onPress={() => void handleCheckOtaUpdate()}
+          onPress={() => void handleCheckUpdate()}
+          right={
+            Platform.OS === 'android' && androidHasUpdate ? (
+              <View style={styles.updateBadgeRow}>
+                <View
+                  accessibilityLabel="有可用更新"
+                  style={[
+                    styles.updateDot,
+                    { backgroundColor: theme.colors.danger },
+                  ]}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.updateBadgeText,
+                    { color: theme.colors.danger },
+                  ]}
+                >
+                  {otaRowValue}
+                </Text>
+              </View>
+            ) : undefined
+          }
           title="检查应用更新"
-          value={otaRowValue}
+          value={
+            Platform.OS === 'android' && androidHasUpdate
+              ? undefined
+              : otaRowValue
+          }
         />
         <Row title="Build 编号" value={displayValue(appInfo.buildNumber)} />
         <Row
@@ -412,5 +478,19 @@ const styles = StyleSheet.create({
   privacyParagraph: {
     fontSize: 13,
     lineHeight: 20,
+  },
+  updateBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  updateDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  updateBadgeText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

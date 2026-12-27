@@ -3,10 +3,12 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PairingConfirmModal } from '@/components/pairing/PairingConfirmModal';
+import { AndroidUpdateModal } from '@/components/updates/AndroidUpdateModal';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import { useChatStore } from '@/stores/chatStore';
 import { useDesktopLinkStore } from '@/stores/desktopLinkStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useAndroidUpdateStore } from '@/stores/androidUpdateStore';
 import { checkForOtaUpdateSilently } from '@/services/updates/otaUpdateService';
 
 export default function RootLayout() {
@@ -32,6 +34,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     void checkForOtaUpdateSilently();
+    void useAndroidUpdateStore.getState().checkSilently();
   }, []);
 
   return (
@@ -66,6 +69,7 @@ export default function RootLayout() {
         设置页。它是这条链路上唯一需要人参与的一步。
       */}
       <PairingConfirmModal />
+      <AndroidUpdateModal />
     </SafeAreaProvider>
   );
 }
