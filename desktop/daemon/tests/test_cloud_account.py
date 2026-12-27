@@ -29,6 +29,10 @@ class FakeCloudServer:
         self.deleted = False
         self.sync_seq = 0
         self.sync_records = []
+        self.models_error_status: int | None = None
+        self.models_raise_network_error = False
+        self.refresh_responses: list[httpx.Response | Exception] = []
+        self.refresh_delay_seconds = 0.0
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -44,6 +48,13 @@ class FakeCloudServer:
             return httpx.Response(200, json={"status": "ok"})
 
         if path == "/v1/models":
+            if self.models_raise_network_error:
+                raise httpx.ConnectTimeout("models fetch timed out")
+            if self.models_error_status is not None:
+                return httpx.Response(
+                    self.models_error_status,
+                    json={"error": {"code": "upstream_error", "message": "temporary error"}},
+                )
             return httpx.Response(
                 200,
                 json={
@@ -110,6 +121,14 @@ class FakeCloudServer:
 
         if path == "/v1/auth/refresh":
             self.refresh_calls += 1
+            if self.refresh_delay_seconds > 0:
+                import time
+                time.sleep(self.refresh_delay_seconds)
+            if self.refresh_responses:
+                nxt = self.refresh_responses.pop(0)
+                if isinstance(nxt, Exception):
+                    raise nxt
+                return nxt
             self.access_token = f"test-access-token-v{self.refresh_calls + 1}"
             self.refresh_token = f"test-refresh-token-v{self.refresh_calls + 1}"
             return httpx.Response(
@@ -379,3 +398,157 @@ def test_cloud_logout_and_delete_account(cloud_desktop):
     assert dele.status_code == 200
     assert fake.deleted is True
     assert client.get("/api/v1/cloud/status", headers=headers).json()["logged_in"] is False
+
+
+def test_cloud_models_preserved_on_transient_errors_and_restart(cloud_desktop):
+    client, headers, store, fake = cloud_desktop
+
+    # Initial successful fetch populates memory + disk cache
+    ok = client.get("/api/v1/cloud/models", headers=headers)
+    assert ok.status_code == 200
+    assert ok.json()["reachable"] is True
+    assert ok.json()["cached"] is False
+    assert [m["id"] for m in ok.json()["models"]] == ["jarvis-fast"]
+
+    # 500 error must keep previous cloud models
+    fake.models_error_status = 500
+    res_500 = client.get("/api/v1/cloud/models", headers=headers)
+    assert res_500.status_code == 200
+    assert res_500.json()["reachable"] is False
+    assert res_500.json()["cached"] is True
+    assert [m["id"] for m in res_500.json()["models"]] == ["jarvis-fast"]
+
+    # Network timeout must keep previous cloud models
+    fake.models_error_status = None
+    fake.models_raise_network_error = True
+    res_net = client.get("/api/v1/cloud/models", headers=headers)
+    assert res_net.status_code == 200
+    assert res_net.json()["reachable"] is False
+    assert res_net.json()["cached"] is True
+    assert [m["id"] for m in res_net.json()["models"]] == ["jarvis-fast"]
+
+    # New DesktopApp instance (simulating daemon restart) loads persisted cache
+    restarted = DesktopApp(store, cloud_transport=httpx.MockTransport(fake.handler))
+    res_restart = restarted.cloud_account.list_models()
+    assert res_restart["reachable"] is False
+    assert res_restart["cached"] is True
+    assert [m["id"] for m in res_restart["models"]] == ["jarvis-fast"]
+
+
+def test_cloud_single_flight_concurrent_refresh_and_persistence(home: Path):
+    import concurrent.futures
+
+    store = ConfigStore(home)
+    fake = FakeCloudServer()
+    fake.refresh_delay_seconds = 0.05
+    desktop = DesktopApp(store, cloud_transport=httpx.MockTransport(fake.handler))
+    desktop.cloud_account._retry_backoff_base = 0.01
+
+    desktop.cloud_account.register(
+        email="sf@example.com",
+        otp_code="123456",
+        password="test-sf-password",
+    )
+    old_token = desktop.cloud_account.get_valid_access_token()
+    assert old_token == "test-access-token-v1"
+
+    # Simulate 6 concurrent callers hitting 401 with old_token at the same time
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(
+            pool.map(
+                lambda _: desktop.cloud_account.get_valid_access_token(
+                    force_refresh=True,
+                    failed_token=old_token,
+                ),
+                range(6),
+            )
+        )
+
+    assert fake.refresh_calls == 1
+    assert all(tok == "test-access-token-v2" for tok in results)
+
+    # Verify new access & refresh tokens are persisted across restart
+    restarted = DesktopApp(store, cloud_transport=httpx.MockTransport(fake.handler))
+    assert restarted.cloud_account.get_valid_access_token() == "test-access-token-v2"
+    quota = restarted.cloud_account.get_quota()
+    assert quota["balance_credits"] == 100.0
+    assert fake.refresh_calls == 1
+
+
+def test_cloud_refresh_transient_errors_keep_session_only_fatal_clears(home: Path):
+    from app.errors import ApiError
+
+    store = ConfigStore(home)
+    fake = FakeCloudServer()
+    desktop = DesktopApp(store, cloud_transport=httpx.MockTransport(fake.handler))
+    cloud = desktop.cloud_account
+    cloud._retry_backoff_base = 0.01
+
+    cloud.login(email="user@example.com", password="test-password")
+    assert cloud.is_logged_in() is True
+
+    # 1) Temporary 500s + timeout -> retries then raises, but NEVER clears login session
+    fake.refresh_responses = [
+        httpx.Response(500, json={"error": {"code": "internal_error", "message": "boom"}}),
+        httpx.ReadTimeout("timeout"),
+        httpx.Response(503, json={"error": {"code": "unavailable", "message": "busy"}}),
+    ]
+    with pytest.raises(ApiError) as exc_503:
+        cloud.get_valid_access_token(force_refresh=True)
+    assert exc_503.value.status == 503
+    assert cloud.is_logged_in() is True
+
+    # 2) Non-fatal 403 (e.g. Cloudflare/WAF block without fatal code) -> keeps session intact
+    fake.refresh_responses = [
+        httpx.Response(403, text="<html>Cloudflare 1020</html>"),
+    ]
+    with pytest.raises(ApiError) as exc_403:
+        cloud.get_valid_access_token(force_refresh=True)
+    assert exc_403.value.status == 403
+    assert cloud.is_logged_in() is True
+
+    # 3) Next refresh succeeds after transient errors
+    new_tok = cloud.get_valid_access_token(force_refresh=True)
+    assert new_tok == "test-access-token-v6"
+    assert cloud.is_logged_in() is True
+
+    # 4) Explicit 401 invalid_refresh_token -> MUST clear session
+    fake.refresh_responses = [
+        httpx.Response(
+            401,
+            json={"error": {"code": "invalid_refresh_token", "message": "刷新令牌已被使用或已撤销"}},
+        )
+    ]
+    with pytest.raises(ApiError) as exc_fatal:
+        cloud.get_valid_access_token(force_refresh=True)
+    assert exc_fatal.value.code == "cloud_reauth_required"
+    assert cloud.is_logged_in() is False
+
+
+def test_responses_proxy_refreshes_cloud_token_on_401(home: Path):
+    import asyncio
+    from app.codex.responses_proxy import proxy_responses_stream
+
+    store = ConfigStore(home)
+    fake = FakeCloudServer()
+    desktop = DesktopApp(store, cloud_transport=httpx.MockTransport(fake.handler))
+    desktop.cloud_account.login(email="user@example.com", password="test-password")
+
+    # Force first /v1/chat/completions to return 401 once
+    fake.force_401_once = True
+
+    async def _collect():
+        frames = []
+        async for frame in proxy_responses_stream(
+            desktop,
+            {"input": [{"role": "user", "content": "hi"}]},
+            model_id="cloud:jarvis-fast",
+            transport=httpx.MockTransport(fake.handler),
+        ):
+            frames.append(frame.decode("utf-8"))
+        return "".join(frames)
+
+    out = asyncio.run(_collect())
+    assert "response.completed" in out
+    assert "这是云端回复。" in out
+    assert fake.refresh_calls == 1

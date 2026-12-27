@@ -11,6 +11,7 @@ Security invariants:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import threading
@@ -75,6 +76,7 @@ def resolve_upstream_chat_target(
             "endpoint": f"{base_v1}/chat/completions",
             "model": cloud_model or "gpt-5",
             "api_key": token,
+            "is_cloud": "1",
         }
 
     # Try resolving BYOK model by exact entry id or by model_id string.
@@ -561,6 +563,10 @@ async def stream_chat_chunks_as_responses_sse(
     yield _sse_frame("response.completed", {"response": final_resp})
 
 
+class _UpstreamUnauthorizedError(RuntimeError):
+    """Raised when upstream returns HTTP 401 before streaming any SSE frames."""
+
+
 async def _iter_upstream_chat_chunks(
     endpoint: str,
     headers: Dict[str, str],
@@ -571,6 +577,11 @@ async def _iter_upstream_chat_chunks(
     timeout = httpx.Timeout(connect=15.0, read=300.0, write=30.0, pool=15.0)
     async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
         async with client.stream("POST", endpoint, headers=headers, json=chat_req) as resp:
+            if resp.status_code == 401:
+                body = (await resp.aread()).decode("utf-8", errors="replace")
+                raise _UpstreamUnauthorizedError(
+                    f"上游模型请求失败 (HTTP 401): {redact_text(body[:400])}"
+                )
             if resp.status_code >= 400:
                 body = (await resp.aread()).decode("utf-8", errors="replace")
                 raise RuntimeError(f"上游模型请求失败 (HTTP {resp.status_code}): {redact_text(body[:400])}")
@@ -623,19 +634,37 @@ async def proxy_responses_stream(
         endpoint=target["endpoint"],
     )
     chat_req["stream"] = True
-    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
-    if target["api_key"]:
-        headers["Authorization"] = f"Bearer {target['api_key']}"
+    is_cloud = target.get("is_cloud") == "1"
+    current_key = target["api_key"]
 
     try:
-        chunks = _iter_upstream_chat_chunks(
-            target["endpoint"],
-            headers,
-            chat_req,
-            transport=transport,
-        )
-        async for frame in stream_chat_chunks_as_responses_sse(chunks, model=target["model"]):
-            yield frame
+        for attempt in range(2):
+            headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+            if current_key:
+                headers["Authorization"] = f"Bearer {current_key}"
+            chunks = _iter_upstream_chat_chunks(
+                target["endpoint"],
+                headers,
+                chat_req,
+                transport=transport,
+            )
+            try:
+                async for frame in stream_chat_chunks_as_responses_sse(chunks, model=target["model"]):
+                    yield frame
+                return
+            except _UpstreamUnauthorizedError:
+                if is_cloud and attempt == 0:
+                    cloud = getattr(desktop, "cloud_account", None)
+                    if cloud is not None and hasattr(cloud, "get_valid_access_token"):
+                        refreshed = await asyncio.to_thread(
+                            cloud.get_valid_access_token,
+                            force_refresh=True,
+                            failed_token=current_key or None,
+                        )
+                        if refreshed:
+                            current_key = str(refreshed)
+                            continue
+                raise
     except Exception as exc:
         err_msg = redact_text(str(exc)) or "上游代理请求失败"
         LOGGER.warning("responses-proxy upstream failure (%s): %s", target["endpoint"], err_msg)

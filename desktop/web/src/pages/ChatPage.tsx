@@ -78,7 +78,16 @@ export default function ChatPage({
   const [activeSession, setActiveSession] = useState<ChatSessionDetail | null>(null);
 
   const [models, setModels] = useState<ModelEntry[]>([]);
-  const [cloudModels, setCloudModels] = useState<CloudModel[]>([]);
+  const [cloudModels, setCloudModels] = useState<CloudModel[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("jarvis.desktop.cloud_models_cache");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as { base_url?: string; models?: CloudModel[] };
+      return Array.isArray(parsed?.models) ? parsed.models : [];
+    } catch {
+      return [];
+    }
+  });
   const [modelId, setModelId] = useState("");
   const [effort, setEffort] = useState("medium");
   const [webMode, setWebMode] = useState("auto");
@@ -143,10 +152,32 @@ export default function ChatPage({
     client
       .cloudModels()
       .then((res) => {
-        setCloudModels(res.models || []);
+        const nextModels = Array.isArray(res.models) ? res.models : [];
+        if (res.reachable !== false) {
+          setCloudModels(nextModels);
+          try {
+            window.localStorage.setItem(
+              "jarvis.desktop.cloud_models_cache",
+              JSON.stringify({
+                base_url: cloudStatus?.cloud_base_url || "",
+                models: nextModels,
+              }),
+            );
+          } catch {
+            /* ignore storage errors */
+          }
+          return;
+        }
+        // When cloud is unreachable, only update if daemon provided a non-empty fallback cache;
+        // never overwrite existing cloud models with an empty array.
+        if (nextModels.length > 0) {
+          setCloudModels(nextModels);
+        }
       })
-      .catch(() => {});
-  }, [client]);
+      .catch(() => {
+        // Keep existing cloudModels intact on transient daemon/network errors.
+      });
+  }, [client, cloudStatus?.cloud_base_url]);
 
   useEffect(() => {
     client

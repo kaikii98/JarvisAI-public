@@ -1,6 +1,7 @@
 """Cloud account session, Fernet-encrypted token vault, silent refresh, sync, and LLM proxy."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -20,6 +21,18 @@ from ..security import get_vault, redact_text
 LOGGER = logging.getLogger("jarvis.desktop.cloud")
 
 CLOUD_SESSION_FILENAME = "cloud_session.json"
+CLOUD_MODELS_CACHE_FILENAME = "cloud_models_cache.json"
+
+# Only explicit server-side session revocation/invalidation should clear local auth state.
+_FATAL_REFRESH_ERROR_CODES = frozenset(
+    {
+        "invalid_refresh_token",
+        "refresh_token_expired",
+        "token_revoked",
+        "user_banned",
+        "user_not_found",
+    }
+)
 
 
 class CloudInsufficientCreditsError(ApiError):
@@ -49,11 +62,22 @@ class CloudAccountService:
         self.store = store
         self._transport = transport
         self._lock = threading.RLock()
+        self._refresh_lock = threading.Lock()
+        self._refresh_cond = threading.Condition(self._refresh_lock)
+        self._refresh_in_flight = False
+        self._token_generation = 0
+        self._last_refresh_error: Optional[Exception] = None
+        self._retry_backoff_base = 0.4
         self._session: Dict[str, Any] = self._load_session()
+        self._models_cache: Dict[str, Any] = self._load_models_cache()
 
     @property
     def session_path(self) -> Path:
         return self.store.home / CLOUD_SESSION_FILENAME
+
+    @property
+    def models_cache_path(self) -> Path:
+        return self.store.home / CLOUD_MODELS_CACHE_FILENAME
 
     @property
     def base_url(self) -> str:
@@ -85,6 +109,31 @@ class CloudAccountService:
     def _clear_session(self) -> None:
         with self._lock:
             self._save_session({})
+            self._token_generation += 1
+
+    def _load_models_cache(self) -> Dict[str, Any]:
+        if not self.models_cache_path.is_file():
+            return {}
+        try:
+            raw = json.loads(self.models_cache_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("models"), list):
+                return raw
+        except Exception:
+            pass
+        return {}
+
+    def _save_models_cache(self, base_url: str, models: List[Dict[str, Any]]) -> None:
+        payload = {
+            "base_url": base_url,
+            "models": list(models),
+            "updated_at": _now_iso(),
+        }
+        with self._lock:
+            self._models_cache = payload
+            atomic_write_private(
+                self.models_cache_path,
+                json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+            )
 
     def _encrypt(self, plaintext: str) -> str:
         return get_vault(self.store.home).encrypt(plaintext)
@@ -101,9 +150,14 @@ class CloudAccountService:
         user = payload.get("user") if isinstance(payload.get("user"), dict) else {}
         with self._lock:
             prev = dict(self._session)
+            next_refresh_enc = (
+                self._encrypt(refresh_token)
+                if refresh_token
+                else str(prev.get("refresh_token_enc") or "")
+            )
             next_session = {
                 "access_token_enc": self._encrypt(access_token) if access_token else "",
-                "refresh_token_enc": self._encrypt(refresh_token) if refresh_token else "",
+                "refresh_token_enc": next_refresh_enc,
                 "access_expires_at": int(time.time()) + expires_in,
                 "user_id": str(user.get("user_id") or prev.get("user_id") or ""),
                 "email": str(user.get("email") or prev.get("email") or ""),
@@ -121,6 +175,7 @@ class CloudAccountService:
                 "sync_seq": int(prev.get("sync_seq") or 0),
             }
             self._save_session(next_session)
+            self._token_generation += 1
             return next_session
 
     def is_logged_in(self) -> bool:
@@ -164,40 +219,141 @@ class CloudAccountService:
             raise CloudInsufficientCreditsError(message)
         raise ApiError(resp.status_code, code, redact_text(message))
 
-    def _ensure_access_token(self, *, force_refresh: bool = False) -> str:
+    @staticmethod
+    def _extract_error_code(resp: httpx.Response) -> str:
+        try:
+            data = resp.json()
+            if isinstance(data, dict):
+                err = data.get("error")
+                if isinstance(err, dict) and err.get("code"):
+                    return str(err["code"])
+                if data.get("code"):
+                    return str(data["code"])
+        except Exception:
+            pass
+        return f"http_{resp.status_code}"
+
+    def get_valid_access_token(
+        self,
+        *,
+        force_refresh: bool = False,
+        failed_token: Optional[str] = None,
+    ) -> str:
+        """Return a valid access token using single-flight refresh coordination."""
+        return self._ensure_access_token(force_refresh=force_refresh, failed_token=failed_token)
+
+    def _ensure_access_token(
+        self,
+        *,
+        force_refresh: bool = False,
+        failed_token: Optional[str] = None,
+    ) -> str:
         with self._lock:
             if not self.is_logged_in():
                 raise ApiError(401, "cloud_not_logged_in", "请先登录 Jarvis 云端账号")
+            current_token = self._decrypt(self._session.get("access_token_enc"))
             exp = int(self._session.get("access_expires_at") or 0)
-            if not force_refresh and exp - int(time.time()) > 60:
-                token = self._decrypt(self._session.get("access_token_enc"))
-                if token:
-                    return token
-            return self._refresh_tokens_locked()
+            now = int(time.time())
+            if not force_refresh and exp - now > 60 and current_token:
+                return current_token
+            if force_refresh and failed_token and current_token and current_token != failed_token and exp - now > 60:
+                return current_token
+            seen_generation = self._token_generation
 
-    def _refresh_tokens_locked(self) -> str:
-        refresh_token = self._decrypt(self._session.get("refresh_token_enc"))
-        if not refresh_token:
-            self._clear_session()
-            raise ApiError(401, "cloud_reauth_required", "云端登录已过期，请重新登录")
+        with self._refresh_cond:
+            while self._refresh_in_flight:
+                self._refresh_cond.wait(timeout=30.0)
+                with self._lock:
+                    if not self.is_logged_in():
+                        raise ApiError(401, "cloud_reauth_required", "云端登录已过期，请重新登录")
+                    latest_token = self._decrypt(self._session.get("access_token_enc"))
+                    if self._token_generation != seen_generation and latest_token:
+                        return latest_token
+                if self._last_refresh_error is not None:
+                    raise self._last_refresh_error
+
+            # Double-check after acquiring coordinator lock in case another thread just refreshed.
+            with self._lock:
+                if not self.is_logged_in():
+                    raise ApiError(401, "cloud_not_logged_in", "请先登录 Jarvis 云端账号")
+                latest_token = self._decrypt(self._session.get("access_token_enc"))
+                latest_exp = int(self._session.get("access_expires_at") or 0)
+                now = int(time.time())
+                if self._token_generation != seen_generation and latest_token:
+                    return latest_token
+                if not force_refresh and latest_exp - now > 60 and latest_token:
+                    return latest_token
+                if force_refresh and failed_token and latest_token and latest_token != failed_token and latest_exp - now > 60:
+                    return latest_token
+                refresh_token = self._decrypt(self._session.get("refresh_token_enc"))
+                base_url = self.base_url
+
+            if not refresh_token:
+                self._clear_session()
+                raise ApiError(401, "cloud_reauth_required", "云端登录已过期，请重新登录")
+
+            self._refresh_in_flight = True
+            self._last_refresh_error = None
+
         try:
-            with self._client(timeout=12.0) as client:
-                resp = client.post(
-                    f"{self.base_url}/v1/auth/refresh",
-                    json={"refresh_token": refresh_token},
-                )
+            new_token = self._perform_refresh_http(base_url, refresh_token)
+            return new_token
         except Exception as exc:
-            raise ApiError(502, "cloud_unreachable", f"无法连接云端服务：{redact_text(str(exc))}") from exc
+            with self._refresh_cond:
+                self._last_refresh_error = exc
+            raise
+        finally:
+            with self._refresh_cond:
+                self._refresh_in_flight = False
+                self._refresh_cond.notify_all()
 
-        if resp.status_code in (401, 403):
-            self._clear_session()
-            raise ApiError(401, "cloud_reauth_required", "云端登录已过期，请重新登录")
-        if resp.status_code >= 400:
-            self._raise_from_response(resp)
+    def _perform_refresh_http(self, base_url: str, refresh_token: str) -> str:
+        max_attempts = 3
+        last_exc: Optional[Exception] = None
 
-        data = resp.json()
-        self._store_auth_payload(data)
-        return str(data.get("access_token") or "")
+        for attempt in range(max_attempts):
+            try:
+                with self._client(timeout=12.0) as client:
+                    resp = client.post(
+                        f"{base_url}/v1/auth/refresh",
+                        json={"refresh_token": refresh_token},
+                    )
+            except Exception as exc:
+                last_exc = ApiError(
+                    502,
+                    "cloud_unreachable",
+                    f"无法连接云端服务：{redact_text(str(exc))}",
+                )
+                if attempt + 1 < max_attempts:
+                    time.sleep(self._retry_backoff_base * (2**attempt))
+                    continue
+                raise last_exc from exc
+
+            if resp.status_code in (401, 403):
+                err_code = self._extract_error_code(resp)
+                if err_code in _FATAL_REFRESH_ERROR_CODES:
+                    self._clear_session()
+                    raise ApiError(401, "cloud_reauth_required", "云端登录已过期，请重新登录")
+                # Non-fatal 401/403 (e.g., transient gateway/WAF block without fatal error code):
+                # keep local session intact and surface error without logging user out.
+                self._raise_from_response(resp)
+
+            if resp.status_code == 429 or resp.status_code >= 500:
+                if attempt + 1 < max_attempts:
+                    time.sleep(self._retry_backoff_base * (2**attempt))
+                    continue
+                self._raise_from_response(resp)
+
+            if resp.status_code >= 400:
+                self._raise_from_response(resp)
+
+            data = resp.json()
+            self._store_auth_payload(data)
+            return str(data.get("access_token") or "")
+
+        if last_exc is not None:
+            raise last_exc
+        raise ApiError(502, "cloud_unreachable", "无法连接云端服务")
 
     def _authed_request(
         self,
@@ -223,7 +379,7 @@ class CloudAccountService:
                 raise ApiError(502, "cloud_unreachable", f"无法连接云端服务：{redact_text(str(exc))}") from exc
 
             if resp.status_code == 401 and attempt == 0:
-                token = self._ensure_access_token(force_refresh=True)
+                token = self._ensure_access_token(force_refresh=True, failed_token=token)
                 continue
             if resp.status_code >= 400:
                 self._raise_from_response(resp)
@@ -265,7 +421,11 @@ class CloudAccountService:
         clean = str(cloud_base_url or "").strip().rstrip("/")
         if not clean.startswith(("http://", "https://")):
             raise BadRequest("invalid_url", "云端地址必须以 http:// 或 https:// 开头")
+        prev_url = self.base_url
         self.store.update({"cloud_base_url": clean})
+        if clean != prev_url:
+            with self._lock:
+                self._models_cache = {}
         return self.status()
 
     def send_otp(self, email: str, purpose: str = "register") -> Dict[str, Any]:
@@ -408,15 +568,25 @@ class CloudAccountService:
         return res
 
     def list_models(self) -> Dict[str, Any]:
+        current_base = self.base_url
         try:
             with self._client(timeout=6.0) as client:
-                resp = client.get(f"{self.base_url}/v1/models")
-            if resp.status_code >= 400:
-                return {"models": [], "reachable": False}
-            data = resp.json()
-            return {"models": data.get("data") or [], "reachable": True}
+                resp = client.get(f"{current_base}/v1/models")
+            if resp.status_code == 200:
+                data = resp.json()
+                models = data.get("data")
+                if isinstance(models, list):
+                    self._save_models_cache(current_base, models)
+                    return {"models": models, "reachable": True, "cached": False}
         except Exception:
-            return {"models": [], "reachable": False}
+            pass
+
+        with self._lock:
+            cached = self._models_cache if self._models_cache.get("base_url") == current_base else {}
+            cached_models = cached.get("models") if isinstance(cached.get("models"), list) else []
+        if cached_models:
+            return {"models": list(cached_models), "reachable": False, "cached": True}
+        return {"models": [], "reachable": False, "cached": False}
 
     def sync_now(self, local_preferences: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         cfg = self.store.config
@@ -470,7 +640,7 @@ class CloudAccountService:
         temperature: float = 0.4,
     ) -> AsyncIterator[str]:
         """Forward chat completion to Jarvis Cloud and yield text delta chunks."""
-        token = self._ensure_access_token()
+        token = await asyncio.to_thread(self._ensure_access_token)
         url = f"{self.base_url}/v1/chat/completions"
         payload = {
             "model": model_id,
@@ -488,7 +658,11 @@ class CloudAccountService:
                     json=payload,
                 ) as resp:
                     if resp.status_code == 401 and attempt == 0:
-                        token = self._ensure_access_token(force_refresh=True)
+                        token = await asyncio.to_thread(
+                            self._ensure_access_token,
+                            force_refresh=True,
+                            failed_token=token,
+                        )
                         continue
                     if resp.status_code >= 400:
                         raw_err = await resp.aread()

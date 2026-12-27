@@ -824,7 +824,7 @@ export class ApiClient {
     });
   }
 
-  cloudModels(): Promise<{ models: CloudModel[]; reachable: boolean }> {
+  cloudModels(): Promise<{ models: CloudModel[]; reachable: boolean; cached?: boolean }> {
     return this.request("/cloud/models");
   }
 
