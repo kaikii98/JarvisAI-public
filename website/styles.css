@@ -526,10 +526,8 @@ button, input { font-family: inherit; }
 
 /* Registration Section */
 .reg-layout {
-  display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
-  gap: 24px;
-  align-items: start;
+  max-width: 560px;
+  margin: 0 auto;
 }
 
 .card {
@@ -1120,7 +1118,6 @@ footer {
   .nav-links { display: none; }
   .seat-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tiers-grid { grid-template-columns: 1fr; }
-  .reg-layout { grid-template-columns: 1fr; }
   .features-grid { grid-template-columns: 1fr; }
   .roadmap-grid { grid-template-columns: 1fr; }
   .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

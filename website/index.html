@@ -288,30 +288,6 @@
               <button type="button" class="btn btn-secondary btn-block" id="resetFormBtn" data-i18n="btn_reset">返回注册表单</button>
             </div>
           </div>
-
-          <!-- Right Side: Rules & Security -->
-          <div class="card">
-            <div class="section-eyebrow rules-eyebrow">FAIRNESS &amp; SECURITY</div>
-            <h3 class="rules-title" data-i18n="rules_title">防刷与安全机制</h3>
-            <div class="rule-list">
-              <div class="rule-item">
-                <h4 data-i18n="r1_t">单设备 + 单 IP 严格限注 1 个</h4>
-                <p data-i18n="r1_p">注册时自动生成浏览器设备指纹并在服务端以加盐哈希记录网络 IP，杜绝批量注册机与多开薅羊毛。</p>
-              </div>
-              <div class="rule-item">
-                <h4 data-i18n="r2_t">Turnstile 人机验证 + 接码邮箱拦截</h4>
-                <p data-i18n="r2_p">集成 Cloudflare Turnstile 服务端验签，自动拦截一次性临时邮箱及 +alias 别名分身。</p>
-              </div>
-              <div class="rule-item">
-                <h4 data-i18n="r3_t">原子顺序号，名次公开透明</h4>
-                <p data-i18n="r3_p">前 20 名与第 21–100 名由数据库唯一序列号原子锁定，注册完成立即显示你的专属编号与权益。</p>
-              </div>
-              <div class="rule-item">
-                <h4 data-i18n="r4_t">本机设备指纹状态</h4>
-                <p id="fpPreview" class="fp-preview">生成中...</p>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
     </section>

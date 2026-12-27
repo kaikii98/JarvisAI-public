@@ -396,15 +396,10 @@
     if (!slot) return;
     if (!TURNSTILE_SITE_KEY) {
       slot.innerHTML = "";
-      var hint = document.createElement("p");
-      hint.className = "turnstile-hint";
-      hint.textContent =
-        state.lang === "zh"
-          ? "人机验证未启用（配置 TURNSTILE_SITE_KEY 后将自动加载 Cloudflare Turnstile）。"
-          : "Turnstile not configured (loads automatically once TURNSTILE_SITE_KEY is set).";
-      slot.appendChild(hint);
+      slot.classList.add("is-hidden");
       return;
     }
+    slot.classList.remove("is-hidden");
 
     window.onJarvisTurnstileLoad = function () {
       if (!window.turnstile || typeof window.turnstile.render !== "function") return;
@@ -452,15 +447,6 @@
       }
     });
     el("langToggle").textContent = state.lang === "zh" ? "EN" : "中文";
-    if (!TURNSTILE_SITE_KEY) {
-      var hint = el("turnstile-slot") && el("turnstile-slot").querySelector(".turnstile-hint");
-      if (hint) {
-        hint.textContent =
-          state.lang === "zh"
-            ? "人机验证未启用（配置 TURNSTILE_SITE_KEY 后将自动加载 Cloudflare Turnstile）。"
-            : "Turnstile not configured (loads automatically once TURNSTILE_SITE_KEY is set).";
-      }
-    }
   }
 
   function scrollToRegister() {
@@ -768,7 +754,6 @@
 
   // Init
   state.deviceFingerprint = computeFingerprint();
-  el("fpPreview").textContent = state.deviceFingerprint;
   renderSeats();
   applyLang();
   initTurnstile();
