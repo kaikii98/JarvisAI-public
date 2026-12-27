@@ -579,8 +579,23 @@ button, input { font-family: inherit; }
   background: var(--surface-2);
   border: 1px solid var(--border);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 8px;
+}
+
+.turnstile-status {
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.turnstile-error {
+  font-size: 12px;
+  color: #fca5a5;
+  text-align: center;
+  line-height: 1.5;
 }
 
 .guide-step-badge {

@@ -448,7 +448,38 @@
       });
   }
 
-  function initTurnstile() {
+  var turnstileLoadTimer = null;
+
+  function renderTurnstileStatus(text, isError) {
+    var slot = el("turnstile-slot");
+    if (!slot) return;
+    slot.innerHTML = "";
+    var p = document.createElement("p");
+    p.className = isError ? "turnstile-error" : "turnstile-status";
+    p.textContent = text;
+    slot.appendChild(p);
+    if (isError) {
+      var retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "btn btn-secondary btn-sm";
+      retryBtn.textContent = state.lang === "zh" ? "点击重试" : "Retry";
+      retryBtn.addEventListener("click", function () {
+        state.turnstileWidgetId = null;
+        state.turnstileToken = "";
+        initTurnstile(true);
+      });
+      slot.appendChild(retryBtn);
+    }
+  }
+
+  function clearTurnstileTimer() {
+    if (turnstileLoadTimer) {
+      clearTimeout(turnstileLoadTimer);
+      turnstileLoadTimer = null;
+    }
+  }
+
+  function initTurnstile(forceReload) {
     var slot = el("turnstile-slot");
     if (!slot) return;
     if (!TURNSTILE_SITE_KEY) {
@@ -457,32 +488,97 @@
       return;
     }
     slot.classList.remove("is-hidden");
+    clearTurnstileTimer();
+    renderTurnstileStatus(
+      state.lang === "zh" ? "正在加载人机验证..." : "Loading human verification...",
+      false
+    );
+
+    turnstileLoadTimer = setTimeout(function () {
+      if (!slot.querySelector("iframe") && !state.turnstileToken) {
+        renderTurnstileStatus(
+          state.lang === "zh"
+            ? "人机验证加载超时（8 秒未响应），请检查网络或广告拦截插件后重试。"
+            : "Verification timed out (8s). Please check network or ad-blockers and retry.",
+          true
+        );
+      }
+    }, 8000);
 
     function mountWidget() {
-      if (!window.turnstile || typeof window.turnstile.render !== "function") return;
+      if (!window.turnstile || typeof window.turnstile.render !== "function") {
+        clearTurnstileTimer();
+        renderTurnstileStatus(
+          state.lang === "zh"
+            ? "人机验证脚本初始化失败，请重试。"
+            : "Turnstile failed to initialize. Please retry.",
+          true
+        );
+        return;
+      }
       if (state.turnstileWidgetId !== null) return;
-      slot.innerHTML = "";
-      state.turnstileWidgetId = window.turnstile.render("#turnstile-slot", {
-        sitekey: TURNSTILE_SITE_KEY,
-        theme: "dark",
-        callback: function (token) {
-          state.turnstileToken = token || "";
-        },
-        "expired-callback": function () {
-          state.turnstileToken = "";
-        },
-        "error-callback": function () {
-          state.turnstileToken = "";
-        }
-      });
+      try {
+        slot.innerHTML = "";
+        state.turnstileWidgetId = window.turnstile.render("#turnstile-slot", {
+          sitekey: TURNSTILE_SITE_KEY,
+          theme: "dark",
+          size: "flexible",
+          callback: function (token) {
+            clearTurnstileTimer();
+            state.turnstileToken = token || "";
+          },
+          "expired-callback": function () {
+            state.turnstileToken = "";
+          },
+          "error-callback": function (errorCode) {
+            clearTurnstileTimer();
+            state.turnstileToken = "";
+            state.turnstileWidgetId = null;
+            var codeStr = errorCode ? " (" + String(errorCode) + ")" : "";
+            renderTurnstileStatus(
+              state.lang === "zh"
+                ? "人机验证组件异常" + codeStr + "，请点击重试。"
+                : "Verification error" + codeStr + ". Please retry.",
+              true
+            );
+          },
+          "timeout-callback": function () {
+            clearTurnstileTimer();
+            state.turnstileToken = "";
+            state.turnstileWidgetId = null;
+            renderTurnstileStatus(
+              state.lang === "zh"
+                ? "人机验证交互超时，请点击重试。"
+                : "Verification challenge timed out. Please retry.",
+              true
+            );
+          }
+        });
+      } catch (err) {
+        clearTurnstileTimer();
+        state.turnstileWidgetId = null;
+        var msg = err && err.message ? String(err.message) : "render_error";
+        renderTurnstileStatus(
+          state.lang === "zh"
+            ? "人机验证渲染失败（" + msg + "），请点击重试。"
+            : "Verification render failed (" + msg + "). Please retry.",
+          true
+        );
+      }
     }
 
-    if (window.turnstile && typeof window.turnstile.render === "function") {
+    if (!forceReload && window.turnstile && typeof window.turnstile.render === "function") {
       mountWidget();
       return;
     }
 
+    var oldScript = document.getElementById("cf-turnstile-api");
+    if (oldScript && oldScript.parentNode) {
+      oldScript.parentNode.removeChild(oldScript);
+    }
+
     var script = document.createElement("script");
+    script.id = "cf-turnstile-api";
     script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
     script.async = true;
     script.defer = true;
@@ -492,6 +588,15 @@
       } else {
         mountWidget();
       }
+    };
+    script.onerror = function () {
+      clearTurnstileTimer();
+      renderTurnstileStatus(
+        state.lang === "zh"
+          ? "人机验证脚本加载失败（可能被网络或插件拦截），请点击重试。"
+          : "Failed to load verification script. Check network or extensions and retry.",
+        true
+      );
     };
     document.head.appendChild(script);
   }
