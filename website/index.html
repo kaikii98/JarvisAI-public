@@ -11,9 +11,9 @@
   <meta property="og:url" content="https://trumpcard.cn/" />
   <meta name="theme-color" content="#000000" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261227f" />
-  <script defer src="./config.js?v=20261227f"></script>
-  <script defer src="./app.js?v=20261227f"></script>
+  <link rel="stylesheet" href="./styles.css?v=20261227g" />
+  <script defer src="./config.js?v=20261227g"></script>
+  <script defer src="./app.js?v=20261227g"></script>
 </head>
 <body>
   <header class="nav">
@@ -84,7 +84,7 @@
           <div class="seat-item">
             <div class="seat-label" data-i18n="stat_t2_label">第 21–100 名 · 先锋席位</div>
             <div class="seat-value"><span id="statTier2">—</span><small data-i18n="stat_t2_unit">/ 80 剩余</small></div>
-            <div class="seat-note">200 积分 + deepseek4.1flash1210</div>
+            <div class="seat-note">200 积分 + DeepSeek-V4.1-Flash-1214</div>
           </div>
           <div class="seat-item">
             <div class="seat-label" data-i18n="stat_all_label">全员共享权益</div>
@@ -147,7 +147,7 @@
               <div class="tier-token-eq" data-i18n="t2_eq">约合 1,000 万 Token 免费额度</div>
               <div class="tier-model-box">
                 <div class="tier-model-k" data-i18n="gift_model">专属赠送模型体验</div>
-                <div class="tier-model-v">deepseek4.1flash1210</div>
+                <div class="tier-model-v">DeepSeek-V4.1-Flash-1214</div>
               </div>
               <ul class="tier-list">
                 <li><span class="check-dot"></span><span data-i18n="perk_badge">专属「内测用户」身份称号</span></li>
@@ -219,8 +219,8 @@
           <div class="card">
             <form id="regForm" novalidate>
               <div class="form-full-banner is-hidden" id="fullBanner">
-                <strong data-i18n="full_title">首测 100 个名额已满</strong>
-                <p data-i18n="full_desc">感谢支持！当前首测 100 席已全部锁定，欢迎加入官方 QQ 群 678591767 关注第二批放号通知。</p>
+                <strong id="fullBannerTitle" data-i18n="full_title">首测 100 个名额已满</strong>
+                <p id="fullBannerDesc" data-i18n="full_desc">感谢支持！当前首测 100 席已全部锁定，欢迎加入官方 QQ 群 678591767 关注第二批放号通知。</p>
                 <button type="button" class="btn btn-primary btn-sm copy-qq-btn" data-i18n="qq_copy_btn">复制群号</button>
               </div>
               <div class="form-error" id="formError"></div>
@@ -271,10 +271,10 @@
             <div class="receipt" id="receiptCard">
               <div class="receipt-head">
                 <div>
-                  <div class="receipt-eyebrow" data-i18n="rec_done">预注册成功 · 权益已到账</div>
+                  <div class="receipt-eyebrow" id="recDone" data-i18n="rec_done">预注册成功 · 权益已到账</div>
                   <div class="receipt-rank" id="recRank">第 #1 位内测用户</div>
                 </div>
-                <span class="u-tag" data-i18n="rec_badge">内测用户</span>
+                <span class="u-tag" id="recBadge" data-i18n="rec_badge">内测用户</span>
               </div>
 
               <div class="receipt-grid">
@@ -292,7 +292,7 @@
                 </div>
                 <div class="receipt-cell">
                   <span data-i18n="rec_disc_k">正式版权益</span>
-                  <strong data-i18n="rec_disc_v">内测称号 · 永久 7 折</strong>
+                  <strong id="recDiscV" data-i18n="rec_disc_v">内测称号 · 永久 7 折</strong>
                 </div>
               </div>
 
@@ -312,7 +312,7 @@
               <div class="rule-item">
                 <span class="guide-step-badge">01</span>
                 <h4 data-i18n="g1_t">注册即刻锁席</h4>
-                <p data-i18n="g1_p">按顺序自动锁定前 20 名（200 积分 + GPT-6.3 Astra）或 21–100 名（200 积分 + deepseek4.1flash1210），名次与积分注册完成即刻到账。</p>
+                <p data-i18n="g1_p">按顺序自动锁定前 20 名（200 积分 + GPT-6.3 Astra）或 21–100 名（200 积分 + DeepSeek-V4.1-Flash-1214），名次与积分注册完成即刻到账。</p>
               </div>
               <div class="rule-item">
                 <span class="guide-step-badge">02</span>
@@ -462,7 +462,7 @@
               <span class="timeline-badge" data-i18n="tl_b_launch">内测正式上线</span>
             </div>
             <h3 data-i18n="tl5_t">JarvisAI 限量内测全端开启</h3>
-            <p data-i18n="tl5_p">2027 年 1 月 11 日正式开服。所有预注册用户直接登录四端客户端，即刻启用已到账的 100–200 积分、专属模型体验权益（GPT-6.3 Astra / deepseek4.1flash1210）与「内测用户」身份标识。</p>
+            <p data-i18n="tl5_p">2027 年 1 月 11 日正式开服。所有预注册用户直接登录四端客户端，即刻启用已到账的 100–200 积分、专属模型体验权益（GPT-6.3 Astra / DeepSeek-V4.1-Flash-1214）与「内测用户」身份标识。</p>
           </article>
         </div>
       </div>

@@ -10,6 +10,7 @@
     maxSeats: 100,
     remainingTotal: 100,
     isFull: false,
+    openSignupEnabled: false,
     tier1Remaining: 20,
     tier2Remaining: 80,
     otpCooldown: 0,
@@ -74,7 +75,10 @@
       status_open: "加群等第二批",
       full_title: "首测 100 个名额已满",
       full_desc: "感谢支持！当前首测 100 席已全部锁定，欢迎加入官方 QQ 群 678591767 关注第二批放号通知。",
+      open_full_title: "首轮 100 个赠送席位已满 · 现已开放普通账号注册（支持自带 API Key 与本地模型，同步进入下批内测候补）",
+      open_full_desc: "当前注册的普通账号不含首轮 200 积分与 1–100 号内测席位权益，但可在 2027 年 1 月 11 日起使用自带 API Key / 本地模型登录四端，并优先获得后续批次赠送额度通知。",
       btn_full: "首测 100 个名额已满",
+      btn_open_submit: "立即注册普通账号（BYOK / 下批候补）",
       u_tag_1: "全员：内测用户称号",
       u_tag_2: "全员：未来正式版 7 折",
       u_rule: "防刷说明：系统校验设备唯一指纹与网络 IP，每台设备与每个 IP 仅限注册 1 个内测账号；实际 Token 消耗以对应模型倍率为准。",
@@ -99,7 +103,7 @@
       btn_reset: "返回注册表单",
       guide_title: "内测权益与上手指南",
       g1_t: "注册即刻锁席",
-      g1_p: "按顺序自动锁定前 20 名（200 积分 + GPT-6.3 Astra）或 21–100 名（200 积分 + deepseek4.1flash1210），名次与积分注册完成即刻到账。",
+      g1_p: "按顺序自动锁定前 20 名（200 积分 + GPT-6.3 Astra）或 21–100 名（200 积分 + DeepSeek-V4.1-Flash-1214），名次与积分注册完成即刻到账。",
       g2_t: "1 月 11 日正式开服",
       g2_p: "全端（macOS / Windows / Android / iOS）通用同一账号，开服登录即可使用已到账积分，并自动享受未来正式版永久 7 折权益。",
       g3_t: "官方内测交流群",
@@ -136,7 +140,7 @@
       tl4_t: "v3.2.x / v4.0 预览：Codex 融合、即搜索文件管理与预注册上线",
       tl4_p: "桌面端深度融合官方 Codex Sidecar 引擎、4 套内置 Skills 与「即搜索 × 文件管理」安全闭环；移动端上线远程控桌面端与 Android 沙盒基座；JarvisHub 生产环境（api.trumpcard.cn）与三档限量内测预注册系统全面就绪。",
       tl5_t: "JarvisAI 限量内测全端开启",
-      tl5_p: "2027 年 1 月 11 日正式开服。所有预注册用户直接登录四端客户端，即刻启用已到账的 100–200 积分、专属模型体验权益（GPT-6.3 Astra / deepseek4.1flash1210）与「内测用户」身份标识。",
+      tl5_p: "2027 年 1 月 11 日正式开服。所有预注册用户直接登录四端客户端，即刻启用已到账的 100–200 积分、专属模型体验权益（GPT-6.3 Astra / DeepSeek-V4.1-Flash-1214）与「内测用户」身份标识。",
       rm_title: "未来将实现的功能",
       rm_desc: "内测开启后持续演进，围绕「随身可编程、越用越懂你、多端无感协同」三大方向推进。",
       rm_s_dev: "开发中",
@@ -216,7 +220,10 @@
       status_open: "Join Group for Batch #2",
       full_title: "All 100 Beta Seats Are Taken",
       full_desc: "Batch #1 (100 seats) is now full. Join our official QQ Group 678591767 for Batch #2 release announcements.",
+      open_full_title: "All 100 Batch #1 bonus seats are taken · Open account signup is now active (BYOK & local models supported, queued for next bonus batch)",
+      open_full_desc: "Open accounts do not include the Batch #1 200 credits or Rank #1–100 perks, but can sign in across all 4 platforms starting Jan 11, 2027 with your own API Key or local models.",
       btn_full: "All 100 Beta Seats Full",
+      btn_open_submit: "Register Open Account (BYOK / Waitlist)",
       u_tag_1: "All: Beta Member Title",
       u_tag_2: "All: 30% Off Official Release",
       u_rule: "Anti-abuse: Verified via unique device fingerprint and salted IP hash. Strictly 1 account per device & IP.",
@@ -241,7 +248,7 @@
       btn_reset: "Back to Form",
       guide_title: "Beta Perks & Quick Start Guide",
       g1_t: "Instant Seat Allocation",
-      g1_p: "Automatically locks Rank #1–20 (200 credits + GPT-6.3 Astra) or Rank #21–100 (200 credits + deepseek4.1flash1210) upon signup.",
+      g1_p: "Automatically locks Rank #1–20 (200 credits + GPT-6.3 Astra) or Rank #21–100 (200 credits + DeepSeek-V4.1-Flash-1214) upon signup.",
       g2_t: "Official Launch on Jan 11",
       g2_p: "One account works across macOS, Windows, Android, and iOS—your credits and permanent 30% official-release discount activate automatically.",
       g3_t: "Official Beta Community",
@@ -373,18 +380,32 @@
 
   function applyFullState() {
     var banner = el("fullBanner");
+    var bannerTitle = el("fullBannerTitle");
+    var bannerDesc = el("fullBannerDesc");
     var sendBtn = el("sendOtpBtn");
     var submitBtn = el("submitBtn");
     if (banner) {
       banner.classList.toggle("is-hidden", !state.isFull);
     }
-    if (state.isFull) {
+    if (state.isFull && state.openSignupEnabled) {
+      if (bannerTitle) bannerTitle.textContent = i18n[state.lang].open_full_title;
+      if (bannerDesc) bannerDesc.textContent = i18n[state.lang].open_full_desc;
+      if (sendBtn && state.otpCooldown <= 0) sendBtn.disabled = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = i18n[state.lang].btn_open_submit || i18n[state.lang].btn_submit;
+      }
+    } else if (state.isFull) {
+      if (bannerTitle) bannerTitle.textContent = i18n[state.lang].full_title;
+      if (bannerDesc) bannerDesc.textContent = i18n[state.lang].full_desc;
       if (sendBtn) sendBtn.disabled = true;
       if (submitBtn) {
         submitBtn.disabled = true;
         submitBtn.textContent = i18n[state.lang].btn_full;
       }
     } else {
+      if (bannerTitle) bannerTitle.textContent = i18n[state.lang].full_title;
+      if (bannerDesc) bannerDesc.textContent = i18n[state.lang].full_desc;
       if (sendBtn && state.otpCooldown <= 0) sendBtn.disabled = false;
       if (submitBtn) {
         submitBtn.disabled = false;
@@ -401,11 +422,20 @@
         ? "/ " + state.maxSeats + " 位"
         : "/ " + state.maxSeats + " seats";
     }
-    var remNote = el("statRemainNote");
     if (remNote) {
-      remNote.textContent = state.isFull
-        ? (state.lang === "zh" ? "首测 100 席已满 · 加群等第二批" : "Batch #1 full · Join group for Batch #2")
-        : (state.lang === "zh" ? "剩余 " + state.remainingTotal + " 席 · 满额即止" : state.remainingTotal + " seats left · Capped at " + state.maxSeats);
+      if (state.isFull && state.openSignupEnabled) {
+        remNote.textContent = state.lang === "zh"
+          ? "首测 100 席已满 · 已开放普通/BYOK 注册"
+          : "Batch #1 full · Open / BYOK signup active";
+      } else if (state.isFull) {
+        remNote.textContent = state.lang === "zh"
+          ? "首测 100 席已满 · 加群等第二批"
+          : "Batch #1 full · Join group for Batch #2";
+      } else {
+        remNote.textContent = state.lang === "zh"
+          ? "剩余 " + state.remainingTotal + " 席 · 满额即止"
+          : state.remainingTotal + " seats left · Capped at " + state.maxSeats;
+      }
     }
     el("statTier1").textContent = String(state.tier1Remaining);
     el("statTier2").textContent = String(state.tier2Remaining);
@@ -436,6 +466,9 @@
         }
         if (typeof data.is_full === "boolean") {
           state.isFull = data.is_full;
+        }
+        if (typeof data.open_signup_enabled === "boolean") {
+          state.openSignupEnabled = data.open_signup_enabled;
         }
         if (typeof data.tier1_remaining === "number") {
           state.tier1Remaining = data.tier1_remaining;
@@ -727,6 +760,49 @@
         }
 
         var d = res.data || {};
+        var isOpenTier = d.account_tier === "open" || d.preregister_rank == null;
+        if (isOpenTier) {
+          var openCredits = Number(d.bonus_credits || 0);
+          if (el("recDone")) {
+            el("recDone").textContent = state.lang === "zh"
+              ? "账号注册成功 · 普通/BYOK 席位"
+              : "Account Registered · Open / BYOK Tier";
+          }
+          el("recRank").textContent = state.lang === "zh"
+            ? "普通 / BYOK 席位"
+            : "Open / BYOK Tier";
+          if (el("recBadge")) {
+            el("recBadge").textContent = state.lang === "zh" ? "普通账号" : "Open Member";
+          }
+          el("recEmail").textContent = email;
+          el("recCredits").textContent = state.lang === "zh"
+            ? openCredits + " 积分（支持自带 API Key / 本地模型）"
+            : openCredits + " Credits (BYOK / Local Models)";
+          el("recModel").textContent = state.lang === "zh"
+            ? "自带 API Key / 本地模型"
+            : "BYOK / Local Models";
+          if (el("recDiscV")) {
+            el("recDiscV").textContent = state.lang === "zh"
+              ? "下批赠送额度优先通知"
+              : "Priority notice for next bonus batch";
+          }
+          if (el("recFpNote")) {
+            el("recFpNote").textContent = state.lang === "zh"
+              ? "账号注册成功（普通/BYOK 席位）——2027 年 1 月 11 日起可使用自带 API Key / 本地模型登录四端，并优先获得后续批次赠送额度通知。"
+              : "Account registered (Open / BYOK Tier) — Sign in across all 4 platforms starting Jan 11, 2027 with your own API Key or local models, with priority notice for future bonus batches.";
+          }
+
+          el("regForm").classList.add("is-hidden");
+          el("receiptCard").classList.add("show");
+          fetchPreregisterStats();
+          showToast(
+            state.lang === "zh"
+              ? "账号注册成功（普通/BYOK 席位）"
+              : "Account registered (Open / BYOK Tier)"
+          );
+          return;
+        }
+
         var rank = Number(d.preregister_rank || 0);
         var credits = Number(d.bonus_credits || 100);
         var model = String(d.granted_model || "").trim() ||
@@ -735,6 +811,10 @@
           ? (state.lang === "zh" ? "约 1,000 万 Token" : "~10M Tokens")
           : (state.lang === "zh" ? "约 500 万 Token" : "~5M Tokens");
 
+        if (el("recDone")) el("recDone").textContent = i18n[state.lang].rec_done;
+        if (el("recBadge")) el("recBadge").textContent = i18n[state.lang].rec_badge;
+        if (el("recDiscV")) el("recDiscV").textContent = i18n[state.lang].rec_disc_v;
+        if (el("recFpNote")) el("recFpNote").textContent = i18n[state.lang].rec_fp_note;
         el("recRank").textContent =
           state.lang === "zh"
             ? "第 #" + rank + " 位内测用户"
