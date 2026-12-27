@@ -26,6 +26,7 @@
       </a>
 
       <nav class="nav-links" aria-label="主导航">
+        <a class="nav-link" href="#preregister">公测预注册</a>
         <a class="nav-link" href="#features">核心能力</a>
         <a class="nav-link" href="#download">四端下载</a>
         <a class="nav-link" href="https://github.com/marcuslong0618/JarvisAI-public#readme" target="_blank" rel="noopener noreferrer">开源文档</a>
@@ -55,6 +56,7 @@
 
     <div id="mobile-menu" class="mobile-menu">
       <nav class="mobile-nav-list" aria-label="移动端导航">
+        <a class="mobile-nav-link" href="#preregister">公测预注册</a>
         <a class="mobile-nav-link" href="#features">核心能力</a>
         <a class="mobile-nav-link" href="#download">四端下载</a>
         <a class="mobile-nav-link" href="https://github.com/marcuslong0618/JarvisAI-public#readme" target="_blank" rel="noopener noreferrer">开源文档</a>
@@ -79,7 +81,10 @@
         </p>
 
         <div class="hero-actions">
-          <a id="hero-download-btn" class="btn btn-primary" href="#download">
+          <a class="btn btn-primary" href="#preregister">
+            <span>参与分层限量预注册</span>
+          </a>
+          <a id="hero-download-btn" class="btn btn-secondary" href="#download">
             <span id="hero-download-label">下载客户端</span>
             <span id="hero-download-sub" class="btn-sub" hidden></span>
           </a>
@@ -94,6 +99,169 @@
           <span class="capability-item">Windows · macOS · Android · iOS</span>
           <span class="capability-sep" aria-hidden="true">/</span>
           <span class="capability-item">本地优先 · 零硬删安全护栏</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="preregister" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="section-eyebrow">Limited Beta Preregistration</span>
+            <h2 class="section-title">分层限量公测预注册</h2>
+            <p class="section-desc">按注册先后顺序锁定阶梯席位，实时核销并原子发放至你的 JarvisHub 云端账户。</p>
+          </div>
+          <div class="prereg-live-pill" id="prereg-total-pill">
+            <span class="version-pill-dot" aria-hidden="true"></span>
+            <span id="prereg-total-text">正在同步实时余量…</span>
+          </div>
+        </div>
+
+        <div class="tier-grid">
+          <article class="tier-card tier-card-featured" id="tier-card-1">
+            <div class="tier-head">
+              <span class="tier-range mono">RANK 01 – 20</span>
+              <span class="tier-remain mono" id="tier1-remaining">剩余 -- / 20</span>
+            </div>
+            <h3 class="tier-title">前 20 名 · 创始先锋席</h3>
+            <p class="tier-reward">送 <strong>200 积分</strong>（约合 1,000 万 Token）</p>
+            <p class="tier-model">赠送 <span class="mono">GPT-6.3 Astra</span> 体验权益</p>
+          </article>
+
+          <article class="tier-card" id="tier-card-2">
+            <div class="tier-head">
+              <span class="tier-range mono">RANK 21 – 100</span>
+              <span class="tier-remain mono" id="tier2-remaining">剩余 -- / 80</span>
+            </div>
+            <h3 class="tier-title">第 21–100 名 · 早期探索席</h3>
+            <p class="tier-reward">送 <strong>200 积分</strong>（约合 1,000 万 Token）</p>
+            <p class="tier-model">赠送 <span class="mono">deepseek4.1flash1210</span> 体验权益</p>
+          </article>
+
+          <article class="tier-card" id="tier-card-3">
+            <div class="tier-head">
+              <span class="tier-range mono">RANK 101+</span>
+              <span class="tier-remain mono">不限席位</span>
+            </div>
+            <h3 class="tier-title">第 101 名起 · 公测通行席</h3>
+            <p class="tier-reward">送 <strong>100 积分</strong>（约合 500 万 Token）</p>
+            <p class="tier-model">注册即领，直连 JarvisHub 云端网关</p>
+          </article>
+        </div>
+
+        <div class="shared-perks-bar">
+          <div class="shared-perks-badges">
+            <span class="perk-badge">全员共享：内测用户称号</span>
+            <span class="perk-badge">未来正式版 7 折永久折扣</span>
+          </div>
+          <p class="shared-perks-note">每个设备与 IP 仅限注册 1 个账号，2027 年 1 月 11 日后正式公测</p>
+        </div>
+
+        <div class="prereg-panel">
+          <form id="prereg-form" class="prereg-form" novalidate>
+            <div class="hp-trap" aria-hidden="true">
+              <label for="hp-website">Website</label>
+              <input id="hp-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+              <label for="hp-field">Extra</label>
+              <input id="hp-field" name="hp_field" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+            <div class="prereg-form-grid">
+              <div class="form-field">
+                <label class="form-label" for="prereg-email">邮箱地址</label>
+                <div class="input-with-action">
+                  <input
+                    id="prereg-email"
+                    class="form-input"
+                    type="email"
+                    name="email"
+                    placeholder="you@example.com"
+                    autocomplete="email"
+                    required
+                  />
+                  <button id="send-otp-btn" class="btn-inline" type="button">发送验证码</button>
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label class="form-label" for="prereg-otp">邮箱验证码</label>
+                <input
+                  id="prereg-otp"
+                  class="form-input mono"
+                  type="text"
+                  name="otp_code"
+                  inputmode="numeric"
+                  maxlength="6"
+                  placeholder="6 位数字验证码"
+                  autocomplete="one-time-code"
+                  required
+                />
+              </div>
+
+              <div class="form-field">
+                <label class="form-label" for="prereg-password">设置密码</label>
+                <input
+                  id="prereg-password"
+                  class="form-input"
+                  type="password"
+                  name="password"
+                  minlength="8"
+                  placeholder="至少 8 位字符"
+                  autocomplete="new-password"
+                  required
+                />
+              </div>
+
+              <div class="form-field">
+                <label class="form-label" for="prereg-nickname">昵称（可选）</label>
+                <input
+                  id="prereg-nickname"
+                  class="form-input"
+                  type="text"
+                  name="nickname"
+                  maxlength="32"
+                  placeholder="默认使用邮箱前缀"
+                  autocomplete="nickname"
+                />
+              </div>
+            </div>
+
+            <div id="turnstile-slot" class="turnstile-slot" aria-live="polite"></div>
+
+            <div id="prereg-feedback" class="prereg-feedback" role="status" aria-live="polite" hidden></div>
+
+            <div class="prereg-submit-row">
+              <span class="prereg-fp-hint mono" id="prereg-fp-hint">设备指纹就绪中…</span>
+              <button id="prereg-submit-btn" class="btn btn-primary" type="submit">
+                立即预注册并锁定席位
+              </button>
+            </div>
+          </form>
+
+          <div id="prereg-success" class="prereg-success" hidden>
+            <div class="prereg-success-head">
+              <span class="perk-badge">内测资格已锁定</span>
+              <h3 class="prereg-success-title" id="success-rank-title">你是第 -- 位内测用户</h3>
+            </div>
+            <div class="prereg-success-grid">
+              <div class="success-stat">
+                <span class="success-stat-label">已到账积分</span>
+                <span class="success-stat-value mono" id="success-credits">--</span>
+              </div>
+              <div class="success-stat" id="success-model-box">
+                <span class="success-stat-label">获赠专属模型</span>
+                <span class="success-stat-value mono" id="success-model">--</span>
+              </div>
+              <div class="success-stat">
+                <span class="success-stat-label">专属身份</span>
+                <span class="success-stat-value" id="success-tier">内测用户</span>
+              </div>
+              <div class="success-stat">
+                <span class="success-stat-label">正式版权益</span>
+                <span class="success-stat-value" id="success-discount">未来正式版 7 折</span>
+              </div>
+            </div>
+            <p class="prereg-success-tip">你现在可以直接下载 JarvisAI 客户端并使用该邮箱登录体验。</p>
+          </div>
         </div>
       </div>
     </section>
