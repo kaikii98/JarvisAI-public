@@ -610,6 +610,27 @@ button, input { font-family: inherit; }
   text-align: center;
 }
 
+.form-full-banner {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid #ffffff;
+  background: var(--surface-2);
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.form-full-banner strong {
+  font-size: 15px;
+  color: #ffffff;
+}
+
+.form-full-banner p {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
 .form-error {
   display: none;
   padding: 10px 12px;

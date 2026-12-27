@@ -8,6 +8,9 @@
   var state = {
     lang: "zh",
     totalRegistered: 0,
+    maxSeats: 100,
+    remainingTotal: 100,
+    isFull: false,
     tier1Remaining: 20,
     tier2Remaining: 80,
     otpCooldown: 0,
@@ -26,9 +29,9 @@
       nav_roadmap: "未来规划",
       nav_downloads: "四端下载",
       nav_cta: "抢占内测名额",
-      hero_pill: "最新版本：桌面端 v3.2.2 · 移动端 v4.0 预览 · 2027 年 1 月 11 日正式开启内测",
+      hero_pill: "首测限量 100 人 · 桌面端 v3.2.2 · 移动端 v4.0 预览 · 2027.01.11 正式开启内测",
       hero_title: "开源跨端个人 AI 中枢",
-      hero_sub: "内测上线时间已定档 <strong>2027 年 1 月 11 日</strong>。现在参与预注册，前 100 名最高立送 <strong>200 积分（约合 1,000 万 Token）</strong> 与稀缺旗舰模型体验权益；全员尊享 <strong>内测用户称号</strong> 及 <strong>未来正式版 7 折折扣</strong>。",
+      hero_sub: "内测上线时间已定档 <strong>2027 年 1 月 11 日</strong>，<strong>首测仅限前 100 名（满额即止）</strong>。立即预注册即送 <strong>200 积分（约合 1,000 万 Token）</strong> 与稀缺旗舰模型体验权益；全员尊享 <strong>内测用户称号</strong> 及 <strong>未来正式版 7 折折扣</strong>。",
       cd_label: "内测正式上线：<strong>2027-01-11 00:00 (UTC+8)</strong>",
       rec_fp_note: "已绑定设备指纹哈希与当前网络，2027 年 1 月 11 日内测上线后可直接登录四端客户端使用。欢迎加入官方 QQ 交流群 678591767 获取最新内测包与更新通知。",
       hero_btn_primary: "立即预注册 · 领 200 积分 →",
@@ -37,9 +40,9 @@
       meta_2: "最新 v3.2.2 桌面端 · v4.0 移动端",
       meta_qq: "官方 QQ 交流群：678591767（点击复制）",
       meta_3: "单设备与单 IP 限注 1 个账号",
-      stat_total_label: "当前已预注册",
-      unit_people: "位内测用户",
-      stat_total_note: "实时按名次原子锁定",
+      stat_total_label: "首测限量 100 人 · 已预注册",
+      unit_people_cap: "/ 100 位",
+      stat_total_note: "满额即止 · 实时锁定",
       stat_t1_label: "第 1–20 名 · 首发席位",
       stat_t1_unit: "/ 20 剩余",
       stat_t2_label: "第 21–100 名 · 先锋席位",
@@ -52,22 +55,28 @@
       perks_jump: "去锁定我的名次 ↓",
       t1_badge: "首发限量",
       t2_badge: "早期先锋",
-      t3_badge: "公测储备",
+      t3_badge: "满额候补",
+      t3_headline: "后续放号",
       unit_credits: "积分",
       t1_eq: "约合 1,000 万 Token 免费额度",
       t2_eq: "约合 1,000 万 Token 免费额度",
-      t3_eq: "约合 500 万 Token 免费额度",
+      t3_eq: "首测仅限前 100 名，满额即止",
       gift_model: "专属赠送模型体验",
-      gift_model_3: "可用模型",
-      t3_model_v: "云端标准模型池 + BYOK",
+      gift_model_3: "第二批放号通知渠道",
+      t3_model_v: "官方 QQ 群 678591767",
       perk_badge: "专属「内测用户」身份称号",
       perk_discount: "未来正式版永久 7 折折扣",
       perk_priority: "优先体验四端公测新版本",
       perk_sync: "支持桌面端与移动端云同步",
-      perk_open: "公测期间不限名额持续发放",
+      t3_l1: "首测 100 席满额后自动关闭注册",
+      t3_l2: "未抢到可加群预约第二批放号",
+      t3_l3: "群内同步发放最新客户端构建包",
       remaining_label: "剩余席位",
-      status_label: "发放状态",
-      status_open: "持续开放",
+      status_label: "候补状态",
+      status_open: "加群等第二批",
+      full_title: "首测 100 个名额已满",
+      full_desc: "感谢支持！当前首测 100 席已全部锁定，欢迎加入官方 QQ 群 678591767 关注第二批放号通知。",
+      btn_full: "首测 100 个名额已满",
       u_tag_1: "全员：内测用户称号",
       u_tag_2: "全员：未来正式版 7 折",
       u_rule: "防刷说明：系统校验设备唯一指纹与网络 IP，每台设备与每个 IP 仅限注册 1 个内测账号；实际 Token 消耗以对应模型倍率为准。",
@@ -160,9 +169,9 @@
       nav_roadmap: "Roadmap",
       nav_downloads: "Downloads",
       nav_cta: "Claim Beta Seat",
-      hero_pill: "Latest: Desktop v3.2.2 · Mobile v4.0 Preview · Beta Launches Jan 11, 2027",
+      hero_pill: "Limited to 100 Beta Seats · Desktop v3.2.2 · Mobile v4.0 Preview · Launches Jan 11, 2027",
       hero_title: "Open-Source Cross-Platform AI Hub",
-      hero_sub: "Beta officially launches on <strong>Jan 11, 2027</strong>. Pre-register now for up to <strong>200 credits (~10M tokens)</strong> and exclusive model grants for the first 100 users, plus a <strong>Beta Member</strong> badge and <strong>30% off</strong> the official release.",
+      hero_sub: "Beta officially launches on <strong>Jan 11, 2027</strong>, strictly capped at <strong>100 seats for Batch #1</strong>. Pre-register now for <strong>200 credits (~10M tokens)</strong> and exclusive model grants, plus a <strong>Beta Member</strong> badge and <strong>30% off</strong> the official release.",
       cd_label: "Beta Launch: <strong>2027-01-11 00:00 (UTC+8)</strong>",
       rec_fp_note: "Device fingerprint and network verified. Sign in across all 4 platforms on Jan 11, 2027. Join our official QQ Group 678591767 for beta builds and updates.",
       hero_btn_primary: "Pre-Register Now · Claim 200 Credits →",
@@ -171,9 +180,9 @@
       meta_2: "Latest Desktop v3.2.2 · Mobile v4.0",
       meta_qq: "Official QQ Group: 678591767 (Copy)",
       meta_3: "1 Account per Device & IP",
-      stat_total_label: "Pre-Registered",
-      unit_people: "Beta Users",
-      stat_total_note: "Locked atomically by rank",
+      stat_total_label: "Batch #1 Cap · Pre-Registered",
+      unit_people_cap: "/ 100 seats",
+      stat_total_note: "Strictly capped at 100 seats",
       stat_t1_label: "Rank #1–20 · Founders",
       stat_t1_unit: "/ 20 left",
       stat_t2_label: "Rank #21–100 · Pioneers",
@@ -186,22 +195,28 @@
       perks_jump: "Lock My Rank ↓",
       t1_badge: "First 20",
       t2_badge: "Pioneers",
-      t3_badge: "Open Beta",
+      t3_badge: "Waitlist",
+      t3_headline: "Next Batch",
       unit_credits: "Credits",
       t1_eq: "Approx. 10M free tokens",
       t2_eq: "Approx. 10M free tokens",
-      t3_eq: "Approx. 5M free tokens",
+      t3_eq: "Batch #1 is capped at 100 seats",
       gift_model: "Exclusive Model Grant",
-      gift_model_3: "Available Models",
-      t3_model_v: "Standard Cloud Pool + BYOK",
+      gift_model_3: "Batch #2 Release Channel",
+      t3_model_v: "Official QQ Group 678591767",
       perk_badge: "Exclusive \"Beta Member\" title",
       perk_discount: "30% off future official release",
       perk_priority: "Early access to 4-platform builds",
       perk_sync: "Desktop & mobile cloud sync",
-      perk_open: "Open continuously during beta",
+      t3_l1: "Signup closes automatically at 100 seats",
+      t3_l2: "Join QQ Group for Batch #2 invites",
+      t3_l3: "Early builds & updates shared in group",
       remaining_label: "Seats Left",
-      status_label: "Availability",
-      status_open: "Open",
+      status_label: "Waitlist",
+      status_open: "Join Group for Batch #2",
+      full_title: "All 100 Beta Seats Are Taken",
+      full_desc: "Batch #1 (100 seats) is now full. Join our official QQ Group 678591767 for Batch #2 release announcements.",
+      btn_full: "All 100 Beta Seats Full",
       u_tag_1: "All: Beta Member Title",
       u_tag_2: "All: 30% Off Official Release",
       u_rule: "Anti-abuse: Verified via unique device fingerprint and salted IP hash. Strictly 1 account per device & IP.",
@@ -354,8 +369,42 @@
     return fp;
   }
 
+  function applyFullState() {
+    var banner = el("fullBanner");
+    var sendBtn = el("sendOtpBtn");
+    var submitBtn = el("submitBtn");
+    if (banner) {
+      banner.classList.toggle("is-hidden", !state.isFull);
+    }
+    if (state.isFull) {
+      if (sendBtn) sendBtn.disabled = true;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = i18n[state.lang].btn_full;
+      }
+    } else {
+      if (sendBtn && state.otpCooldown <= 0) sendBtn.disabled = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = i18n[state.lang].btn_submit;
+      }
+    }
+  }
+
   function renderSeats() {
     el("statTotal").textContent = String(state.totalRegistered);
+    var capEl = el("statTotalCap");
+    if (capEl) {
+      capEl.textContent = state.lang === "zh"
+        ? "/ " + state.maxSeats + " 位"
+        : "/ " + state.maxSeats + " seats";
+    }
+    var remNote = el("statRemainNote");
+    if (remNote) {
+      remNote.textContent = state.isFull
+        ? (state.lang === "zh" ? "首测 100 席已满 · 加群等第二批" : "Batch #1 full · Join group for Batch #2")
+        : (state.lang === "zh" ? "剩余 " + state.remainingTotal + " 席 · 满额即止" : state.remainingTotal + " seats left · Capped at " + state.maxSeats);
+    }
     el("statTier1").textContent = String(state.tier1Remaining);
     el("statTier2").textContent = String(state.tier2Remaining);
 
@@ -364,6 +413,7 @@
 
     el("barTier2Text").textContent = state.tier2Remaining + " / 80";
     el("barTier2Fill").style.width = ((state.tier2Remaining / 80) * 100) + "%";
+    applyFullState();
   }
 
   function fetchPreregisterStats() {
@@ -375,6 +425,15 @@
       .then(function (data) {
         if (typeof data.total_registered === "number") {
           state.totalRegistered = data.total_registered;
+        }
+        if (typeof data.max_seats === "number") {
+          state.maxSeats = data.max_seats;
+        }
+        if (typeof data.remaining_total === "number") {
+          state.remainingTotal = data.remaining_total;
+        }
+        if (typeof data.is_full === "boolean") {
+          state.isFull = data.is_full;
         }
         if (typeof data.tier1_remaining === "number") {
           state.tier1Remaining = data.tier1_remaining;
@@ -459,6 +518,7 @@
       }
     });
     el("langToggle").textContent = state.lang === "zh" ? "EN" : "中文";
+    renderSeats();
   }
 
   function scrollToRegister() {
@@ -551,6 +611,13 @@
       })
       .then(function (res) {
         if (!res.ok) {
+          if (res.data && res.data.error && res.data.error.code === "preregister_full") {
+            state.isFull = true;
+            state.remainingTotal = 0;
+            renderSeats();
+            setError(parseApiError(res.data, i18n[state.lang].full_desc));
+            return;
+          }
           btn.disabled = false;
           resetTurnstileIfNeeded();
           setError(parseApiError(res.data, state.lang === "zh" ? "验证码发送失败，请稍后再试" : "Failed to send code"));
@@ -631,6 +698,13 @@
         submitBtn.textContent = i18n[state.lang].btn_submit;
 
         if (!res.ok) {
+          if (res.data && res.data.error && res.data.error.code === "preregister_full") {
+            state.isFull = true;
+            state.remainingTotal = 0;
+            renderSeats();
+            setError(parseApiError(res.data, i18n[state.lang].full_desc));
+            return;
+          }
           resetTurnstileIfNeeded();
           setError(parseApiError(res.data, state.lang === "zh" ? "预注册失败，请检查输入信息" : "Registration failed"));
           return;

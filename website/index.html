@@ -11,9 +11,9 @@
   <meta property="og:url" content="https://trumpcard.cn/" />
   <meta name="theme-color" content="#000000" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261227b" />
-  <script defer src="./config.js?v=20261227b"></script>
-  <script defer src="./app.js?v=20261227b"></script>
+  <link rel="stylesheet" href="./styles.css?v=20261227c" />
+  <script defer src="./config.js?v=20261227c"></script>
+  <script defer src="./app.js?v=20261227c"></script>
 </head>
 <body>
   <header class="nav">
@@ -44,11 +44,11 @@
         <div class="hero-center">
           <div class="pill">
             <span class="pill-dot"></span>
-            <span data-i18n="hero_pill">最新版本：桌面端 v3.2.2 · 移动端 v4.0 预览 · 2027 年 1 月 11 日正式开启内测</span>
+            <span data-i18n="hero_pill">首测限量 100 人 · 桌面端 v3.2.2 · 移动端 v4.0 预览 · 2027.01.11 正式开启内测</span>
           </div>
           <h1 data-i18n="hero_title">开源跨端个人 AI 中枢</h1>
           <p class="hero-sub" data-i18n="hero_sub">
-            内测上线时间已定档 <strong>2027 年 1 月 11 日</strong>。现在参与预注册，前 100 名最高立送 <strong>200 积分（约合 1,000 万 Token）</strong> 与稀缺旗舰模型体验权益；全员尊享 <strong>内测用户称号</strong> 及 <strong>未来正式版 7 折折扣</strong>。
+            内测上线时间已定档 <strong>2027 年 1 月 11 日</strong>，<strong>首测仅限前 100 名（满额即止）</strong>。立即预注册即送 <strong>200 积分（约合 1,000 万 Token）</strong> 与稀缺旗舰模型体验权益；全员尊享 <strong>内测用户称号</strong> 及 <strong>未来正式版 7 折折扣</strong>。
           </p>
           <div class="countdown-strip" aria-label="内测上线倒计时">
             <span data-i18n="cd_label">内测正式上线：<strong>2027-01-11 00:00 (UTC+8)</strong></span>
@@ -72,9 +72,9 @@
         <!-- Live Seat Counter -->
         <div class="seat-bar" aria-label="实时预注册名额">
           <div class="seat-item">
-            <div class="seat-label" data-i18n="stat_total_label">当前已预注册</div>
-            <div class="seat-value"><span id="statTotal">—</span><small data-i18n="unit_people">位内测用户</small></div>
-            <div class="seat-note" data-i18n="stat_total_note">实时按名次原子锁定</div>
+            <div class="seat-label" data-i18n="stat_total_label">首测限量 100 人 · 已预注册</div>
+            <div class="seat-value"><span id="statTotal">—</span><small id="statTotalCap" data-i18n="unit_people_cap">/ 100 位</small></div>
+            <div class="seat-note" id="statRemainNote" data-i18n="stat_total_note">满额即止 · 实时锁定</div>
           </div>
           <div class="seat-item">
             <div class="seat-label" data-i18n="stat_t1_label">第 1–20 名 · 首发席位</div>
@@ -164,29 +164,29 @@
             </div>
           </article>
 
-          <!-- Tier 3 -->
+          <!-- Tier 3: Waitlist -->
           <article class="tier-card">
             <div>
               <div class="tier-top">
-                <span class="tier-badge" data-i18n="t3_badge">公测储备</span>
-                <span class="tier-rank">RANK #101+</span>
+                <span class="tier-badge" data-i18n="t3_badge">满额候补</span>
+                <span class="tier-rank">BATCH #2 · WAITLIST</span>
               </div>
-              <div class="tier-credits">100 <span class="tier-credits-unit" data-i18n="unit_credits">积分</span></div>
-              <div class="tier-token-eq" data-i18n="t3_eq">约合 500 万 Token 免费额度</div>
+              <div class="tier-credits" data-i18n="t3_headline">后续放号</div>
+              <div class="tier-token-eq" data-i18n="t3_eq">首测仅限前 100 名，满额即止</div>
               <div class="tier-model-box">
-                <div class="tier-model-k" data-i18n="gift_model_3">可用模型</div>
-                <div class="tier-model-v" data-i18n="t3_model_v">云端标准模型池 + BYOK</div>
+                <div class="tier-model-k" data-i18n="gift_model_3">第二批放号通知渠道</div>
+                <div class="tier-model-v" data-i18n="t3_model_v">官方 QQ 群 678591767</div>
               </div>
               <ul class="tier-list">
-                <li><span class="check-dot"></span><span data-i18n="perk_badge">专属「内测用户」身份称号</span></li>
-                <li><span class="check-dot"></span><span data-i18n="perk_discount">未来正式版永久 7 折折扣</span></li>
-                <li><span class="check-dot"></span><span data-i18n="perk_open">公测期间不限名额持续发放</span></li>
+                <li><span class="check-dot"></span><span data-i18n="t3_l1">首测 100 席满额后自动关闭注册</span></li>
+                <li><span class="check-dot"></span><span data-i18n="t3_l2">未抢到可加群预约第二批放号</span></li>
+                <li><span class="check-dot"></span><span data-i18n="t3_l3">群内同步发放最新客户端构建包</span></li>
               </ul>
             </div>
             <div class="progress-wrap">
               <div class="progress-meta">
-                <span data-i18n="status_label">发放状态</span>
-                <span data-i18n="status_open">持续开放</span>
+                <span data-i18n="status_label">候补状态</span>
+                <span data-i18n="status_open">加群等第二批</span>
               </div>
               <div class="progress-track"><div class="progress-fill progress-fill-muted"></div></div>
             </div>
@@ -218,6 +218,11 @@
           <!-- Form / Receipt -->
           <div class="card">
             <form id="regForm" novalidate>
+              <div class="form-full-banner is-hidden" id="fullBanner">
+                <strong data-i18n="full_title">首测 100 个名额已满</strong>
+                <p data-i18n="full_desc">感谢支持！当前首测 100 席已全部锁定，欢迎加入官方 QQ 群 678591767 关注第二批放号通知。</p>
+                <button type="button" class="btn btn-primary btn-sm copy-qq-btn" data-i18n="qq_copy_btn">复制群号</button>
+              </div>
               <div class="form-error" id="formError"></div>
 
               <!-- Honeypot fields (must stay empty) -->
