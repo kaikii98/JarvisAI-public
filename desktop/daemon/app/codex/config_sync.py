@@ -35,6 +35,25 @@ def _toml_list(values: List[str]) -> str:
     return "[" + ", ".join(_toml_str(v) for v in values) + "]"
 
 
+_CODEX_NATIVE_MODEL_PREFIXES = ("gpt-5", "gpt-4o", "gpt-4.1", "o1", "o3", "o4", "codex-")
+
+
+def _resolve_codex_capability_model(raw_model_name: str) -> str:
+    """Map custom cloud/BYOK model IDs to a Codex-recognized capability template.
+
+    ``codex app-server`` gates built-in tools (such as ``exec_command`` and
+    ``write_stdin``) on recognizing ``model`` in its internal model registry;
+    unrecognized names like ``gpt-6.2-sol`` or ``deepseek-flash`` receive zero
+    built-in tools. Meanwhile ``responses_proxy`` resolves the real upstream
+    model from ``desktop.codex_bridge.active_model_id``.
+    """
+    clean = str(raw_model_name or "").strip()
+    lower = clean.lower()
+    if any(lower.startswith(prefix) for prefix in _CODEX_NATIVE_MODEL_PREFIXES):
+        return clean
+    return "gpt-5"
+
+
 def _resolve_provider_settings(desktop: Any, model_id: Optional[str] = None) -> Dict[str, str]:
     """Derive non-secret provider metadata pointing at the local Responses proxy."""
     clean_id = str(model_id or desktop.store.config.jai_default_model_id or "").strip()
@@ -58,7 +77,7 @@ def _resolve_provider_settings(desktop: Any, model_id: Optional[str] = None) -> 
         "provider_id": "jarvishub",
         "name": "JarvisHub",
         "base_url": local_proxy_base,
-        "model": model_name,
+        "model": _resolve_codex_capability_model(model_name),
         "wire_api": "responses",
     }
 

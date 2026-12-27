@@ -730,3 +730,100 @@ def test_responses_proxy_empty_exception_includes_type_name(client) -> None:
     out = asyncio.run(_collect())
     assert "event: response.failed" in out
     assert "ReadTimeout" in out
+
+
+def test_config_sync_maps_custom_model_to_codex_capability_template(home: Path) -> None:
+    from app.config import ConfigStore
+    from app.container import DesktopApp
+    from app.codex.config_sync import sync_codex_config
+    from app.codex.responses_proxy import resolve_upstream_chat_target
+
+    store = ConfigStore(home)
+    desktop = DesktopApp(store)
+    res = sync_codex_config(desktop, model_id="cloud:gpt-6.2-sol")
+    cfg_text = Path(res["config_path"]).read_text(encoding="utf-8")
+    assert 'model = "gpt-5"' in cfg_text
+
+    target = resolve_upstream_chat_target(desktop, model_id="cloud:gpt-6.2-sol")
+    assert target["model"] == "gpt-6.2-sol"
+
+
+def test_responses_proxy_namespace_tools_roundtrip(client) -> None:
+    import httpx
+
+    # 1. Namespace tool (mcp__jarvis_builtin) must flatten to function tool and roundtrip input
+    chat_req = convert_responses_to_chat_request(
+        {
+            "model": "gpt-6.2-sol",
+            "input": [
+                {"role": "user", "content": "search"},
+                {
+                    "type": "function_call",
+                    "call_id": "call_ns_1",
+                    "namespace": "mcp__jarvis_builtin",
+                    "name": "jarvis_file_search",
+                    "arguments": '{"query":"foo"}',
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_ns_1",
+                    "output": [{"type": "input_text", "text": '{"count":1}'}],
+                },
+            ],
+            "tools": [
+                {
+                    "type": "namespace",
+                    "name": "mcp__jarvis_builtin",
+                    "description": "Jarvis builtin MCP tools",
+                    "tools": [
+                        {
+                            "type": "function",
+                            "name": "jarvis_file_search",
+                            "description": "Search workspace files",
+                            "parameters": {"type": "object", "properties": {"query": {"type": "string"}}},
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    assert chat_req["tools"][0]["function"]["name"] == "mcp__jarvis_builtin__jarvis_file_search"
+    assert chat_req["messages"][1]["tool_calls"][0]["function"]["name"] == "mcp__jarvis_builtin__jarvis_file_search"
+    assert chat_req["messages"][2]["role"] == "tool"
+    assert chat_req["messages"][2]["tool_call_id"] == "call_ns_1"
+
+    # 2. Upstream tool_call for flattened namespace tool restores namespace + sub_name in Responses SSE
+    sse_body = (
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_ns_2","function":{"name":"mcp__jarvis_builtin__jarvis_file_search","arguments":"{\\"query\\":\\"bar\\"}"}}]}}]}\n\n'
+        "data: [DONE]\n\n"
+    ).encode("utf-8")
+
+    desktop = client.app.state.desktop
+
+    async def _collect() -> str:
+        chunks: List[bytes] = []
+        async for chunk in proxy_responses_stream(
+            desktop,
+            {
+                "model": "gpt-6.2-sol",
+                "input": "search bar",
+                "tools": [
+                    {
+                        "type": "namespace",
+                        "name": "mcp__jarvis_builtin",
+                        "tools": [{"type": "function", "name": "jarvis_file_search", "parameters": {"type": "object"}}],
+                    }
+                ],
+                "stream": True,
+            },
+            transport=httpx.MockTransport(
+                lambda _req: httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse_body)
+            ),
+        ):
+            chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8")
+
+    out = asyncio.run(_collect())
+    assert '"namespace": "mcp__jarvis_builtin"' in out
+    assert '"name": "jarvis_file_search"' in out
+    assert "event: response.completed" in out

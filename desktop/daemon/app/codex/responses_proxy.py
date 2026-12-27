@@ -242,12 +242,15 @@ def convert_responses_to_chat_request(
             itype = str(item.get("type") or "")
             if itype == "function_call":
                 call_id = str(item.get("call_id") or item.get("id") or f"call_{uuid.uuid4().hex[:12]}")
+                raw_name = str(item.get("name") or "")
+                raw_ns = str(item.get("namespace") or "").strip()
+                fn_name = f"{raw_ns}__{raw_name}" if raw_ns and raw_name and not raw_name.startswith(f"{raw_ns}__") else raw_name
                 pending_tool_calls.append(
                     {
                         "id": call_id,
                         "type": "function",
                         "function": {
-                            "name": str(item.get("name") or ""),
+                            "name": fn_name,
                             "arguments": str(item.get("arguments") or "{}"),
                         },
                     }
@@ -347,8 +350,27 @@ def convert_responses_to_chat_request(
                     }
                 )
                 continue
+            if ttype == "namespace":
+                ns_name = str(t.get("name") or "").strip()
+                ns_tools = t.get("tools")
+                if ns_name and isinstance(ns_tools, list):
+                    for st in ns_tools:
+                        if not isinstance(st, dict) or st.get("type") != "function":
+                            continue
+                        sub_name = str(st.get("name") or "").strip()
+                        if not sub_name:
+                            continue
+                        flat_name = f"{ns_name}__{sub_name}"
+                        fn_def: Dict[str, Any] = {
+                            "name": flat_name,
+                            "parameters": st.get("parameters") or {"type": "object", "properties": {}},
+                        }
+                        if st.get("description"):
+                            fn_def["description"] = str(st["description"])
+                        chat_tools.append({"type": "function", "function": fn_def})
+                continue
             # Only convert standard function tools; filter out other Responses-specific
-            # built-ins (web_search, custom, namespace, etc.)
+            # built-ins (web_search, custom, etc.)
             if ttype != "function":
                 continue
             if isinstance(t.get("function"), dict):
@@ -398,6 +420,7 @@ async def stream_chat_chunks_as_responses_sse(
     *,
     model: str,
     shell_tool_types: Optional[Dict[str, str]] = None,
+    namespace_map: Optional[Dict[str, Tuple[str, str]]] = None,
 ) -> AsyncIterator[bytes]:
     """Translate an async stream of Chat Completions chunks into Responses API SSE bytes."""
     resp_id = f"resp_{uuid.uuid4().hex[:16]}"
@@ -580,6 +603,7 @@ async def stream_chat_chunks_as_responses_sse(
 
     full_reasoning = "".join(reasoning_parts)
     shell_map = shell_tool_types or {}
+    ns_map = namespace_map or {}
     for idx in sorted(tool_states.keys()):
         st = tool_states[idx]
         if full_reasoning:
@@ -622,14 +646,17 @@ async def stream_chat_chunks_as_responses_sse(
             "response.function_call_arguments.done",
             {"item_id": st["item_id"], "output_index": st["output_index"], "arguments": full_args},
         )
-        fc_done = {
+        ns_pair = ns_map.get(st["name"])
+        fc_done: Dict[str, Any] = {
             "id": st["item_id"],
             "type": "function_call",
             "status": "completed",
             "call_id": st["call_id"],
-            "name": st["name"],
+            "name": ns_pair[1] if ns_pair else st["name"],
             "arguments": full_args,
         }
+        if ns_pair:
+            fc_done["namespace"] = ns_pair[0]
         completed_outputs.append(fc_done)
         yield _sse_frame(
             "response.output_item.done",
@@ -723,11 +750,23 @@ async def proxy_responses_stream(
         endpoint=target["endpoint"],
     )
     shell_tool_types: Dict[str, str] = {}
+    namespace_map: Dict[str, Tuple[str, str]] = {}
     if isinstance(payload.get("tools"), list):
         for t in payload["tools"]:
-            if isinstance(t, dict) and t.get("type") in ("local_shell", "shell"):
+            if not isinstance(t, dict):
+                continue
+            if t.get("type") in ("local_shell", "shell"):
                 tt = str(t["type"])
                 shell_tool_types[tt] = tt
+            elif t.get("type") == "namespace":
+                ns_name = str(t.get("name") or "").strip()
+                ns_tools = t.get("tools")
+                if ns_name and isinstance(ns_tools, list):
+                    for st in ns_tools:
+                        if isinstance(st, dict) and st.get("type") == "function":
+                            sub_name = str(st.get("name") or "").strip()
+                            if sub_name:
+                                namespace_map[f"{ns_name}__{sub_name}"] = (ns_name, sub_name)
     chat_req["stream"] = True
     is_cloud = target.get("is_cloud") == "1"
     current_key = target["api_key"]
@@ -748,6 +787,7 @@ async def proxy_responses_stream(
                     chunks,
                     model=target["model"],
                     shell_tool_types=shell_tool_types,
+                    namespace_map=namespace_map,
                 ):
                     yield frame
                 return
