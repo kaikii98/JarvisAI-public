@@ -5,6 +5,7 @@ import { Button, GroupedSection, Row } from '@/components/ui';
 import { spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import { usePcBridgeStore } from '@/stores/bridgeStore';
+import { getSecureStorageFullLabel, getSecureStorageName } from '@/utils/platformStorageLabel';
 import { CONNECTION_LABEL } from './bridgeFormat';
 
 /**
@@ -52,7 +53,7 @@ export function PcBridgeSettingsSection() {
     try {
       await saveToken(tokenDraft);
       setTokenDraft('');
-      report('令牌已保存到 iOS Keychain。');
+      report(`令牌已保存到 ${getSecureStorageName()}。`);
     } catch (error) {
       report(error instanceof Error ? error.message : '令牌保存失败。');
     }
@@ -72,7 +73,7 @@ export function PcBridgeSettingsSection() {
         style: 'destructive',
         onPress: () => {
           setTokenDraft('');
-          void clearToken().then(() => report('令牌已从 Keychain 清除。'));
+          void clearToken().then(() => report(`令牌已从 ${getSecureStorageName()} 清除。`));
         },
       },
     ]);
@@ -80,7 +81,7 @@ export function PcBridgeSettingsSection() {
 
   return (
     <GroupedSection
-      footer="令牌只写入 iOS Keychain（SecureStore），不写入 SQLite、日志、错误信息或导出文件。地址保存在本机 app_settings。"
+      footer={`令牌只写入 ${getSecureStorageFullLabel()}，不写入 SQLite、日志、错误信息或导出文件。地址保存在本机 app_settings。`}
       title="电脑工作台"
     >
       <Row
