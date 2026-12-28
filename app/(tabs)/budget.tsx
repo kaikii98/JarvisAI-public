@@ -24,6 +24,7 @@ import {
 import { CostSettingsSection } from '@/components/cost/CostSettingsSection';
 import { OverviewTrend } from '@/components/cost/OverviewTrend';
 import { RecentDetails } from '@/components/cost/RecentDetails';
+import { CloudCreditsLedgerCard } from '@/components/cost/CloudCreditsLedgerCard';
 import {
   formatCnyFromYuan,
   formatUsdCny,
@@ -210,6 +211,7 @@ export default function CostScreen() {
 
   const [tab, setTab] = useState<CostTab>('overview');
   const [scope, setScope] = useState<CostScope>('all');
+  const [ledgerRefreshKey, setLedgerRefreshKey] = useState(0);
 
   useEffect(() => {
     void load();
@@ -265,6 +267,7 @@ export default function CostScreen() {
 
   const handleRefreshAll = () => {
     void refresh();
+    setLedgerRefreshKey((k) => k + 1);
     if (scope !== 'mobile') {
       ccView.onRefresh();
     }
@@ -321,6 +324,7 @@ export default function CostScreen() {
           {tab === 'overview' ? (
             <OverviewTab
               cc={ccView}
+              ledgerRefreshKey={ledgerRefreshKey}
               onChangeScope={setScope}
               scope={scope}
               snapshot={snapshot}
@@ -347,6 +351,7 @@ type OverviewTabProps = {
   scope: CostScope;
   onChangeScope: (scope: CostScope) => void;
   cc: CcSwitchView;
+  ledgerRefreshKey: number;
 };
 
 /**
@@ -356,7 +361,13 @@ type OverviewTabProps = {
  * 边界（红线）：电脑端数据只进入「展示」，不进入任何预算拦截判定；
  * 100% 硬停仍只由手机端 dev 预算触发。
  */
-function OverviewTab({ snapshot, scope, onChangeScope, cc }: OverviewTabProps) {
+function OverviewTab({
+  snapshot,
+  scope,
+  onChangeScope,
+  cc,
+  ledgerRefreshKey,
+}: OverviewTabProps) {
   const ccAvailable = cc.summary !== null && cc.summary.available;
   const merge = useMemo(
     () =>
@@ -390,6 +401,9 @@ function OverviewTab({ snapshot, scope, onChangeScope, cc }: OverviewTabProps) {
       {showMobile ? (
         <MobileHero merge={merge} scope={scope} snapshot={snapshot} />
       ) : null}
+
+      {/* JarvisHub 云端积分消耗明细（默认折叠，点击展开） */}
+      <CloudCreditsLedgerCard refreshKey={ledgerRefreshKey} />
 
       {/* 图表在上：趋势只作为概览，明细统一排在其后。 */}
       <OverviewTrend merge={merge} nowMs={snapshot.generatedAt} scope={scope} />

@@ -9,7 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import {
   Banner,
   GroupedSection,
@@ -26,7 +26,6 @@ import {
   resolveMembershipTierLabel,
   toCloudModelId,
   useCloudSession,
-  type CloudLedgerItem,
 } from '@/services/auth/authClient';
 import { initializeProviderRepository } from '@/services/repositories/providerRepositoryProvider';
 import { getSecureKeyStore } from '@/services/security/apiKeyStore';
@@ -87,8 +86,6 @@ export default function AccountScreen() {
   const [otpCountdown, setOtpCountdown] = useState(0);
 
   const [cdkCode, setCdkCode] = useState('');
-  const [ledger, setLedger] = useState<CloudLedgerItem[]>([]);
-  const [ledgerLoading, setLedgerLoading] = useState(false);
 
   const [deleteStepOpen, setDeleteStepOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
@@ -144,27 +141,6 @@ export default function AccountScreen() {
     return () => clearTimeout(timer);
   }, [resetCountdown]);
 
-  const loadLedger = useCallback(async () => {
-    if (!jarvisHubClient.getSnapshot().loggedIn) return;
-    setLedgerLoading(true);
-    try {
-      const res = await jarvisHubClient.getLedger(30, 0);
-      setLedger(res.items);
-    } catch {
-      // 静默忽略流水加载失败，避免覆盖主卡片
-    } finally {
-      setLedgerLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (cloud.loggedIn) {
-      void loadLedger();
-    } else {
-      setLedger([]);
-    }
-  }, [cloud.loggedIn, loadLedger]);
-
   const afterAuthenticated = useCallback(async () => {
     const models = await jarvisHubClient.listCloudModels().catch(() => []);
     const hasLocal = await hasAnyLocalByokKey();
@@ -178,8 +154,7 @@ export default function AccountScreen() {
       await useChatStore.getState().setPreferredModel(toCloudModelId(targetModel.id));
     }
     await useChatStore.getState().refreshSelection();
-    await loadLedger();
-  }, [loadLedger]);
+  }, []);
 
   const handleSaveBaseUrl = async () => {
     setBusy(true);
@@ -424,7 +399,6 @@ export default function AccountScreen() {
       const [, models] = await Promise.all([
         jarvisHubClient.getQuota(),
         jarvisHubClient.listCloudModels(),
-        loadLedger(),
       ]);
       if (useChatStore.getState().selection === null && models.length > 0) {
         const selectedApiId = jarvisHubClient.getSnapshot().selectedModelId;
@@ -457,7 +431,7 @@ export default function AccountScreen() {
     try {
       const res = await jarvisHubClient.redeemCode(trimmed);
       setCdkCode('');
-      await Promise.all([jarvisHubClient.getQuota(), loadLedger()]);
+      await jarvisHubClient.getQuota();
       setFeedback({
         kind: 'info',
         message: `兑换成功！到账 ${formatCredits(res.redeemed_credits)} 积分，当前剩余 ${formatCredits(res.balance_credits)} 积分。`,
@@ -1017,28 +991,15 @@ export default function AccountScreen() {
               />
             </GroupedSection>
 
-            <GroupedSection title="消费流水明细">
-              {ledgerLoading && ledger.length === 0 ? (
-                <Row title="正在加载流水…" />
-              ) : ledger.length === 0 ? (
-                <Row title="暂无积分流水记录" />
-              ) : (
-                ledger.map((item) => {
-                  const sign = item.delta_credits >= 0 ? '+' : '';
-                  const subtitleParts = [
-                    item.model_id || item.note,
-                    `余 ${formatCredits(item.balance_after)}`,
-                  ].filter(Boolean);
-                  return (
-                    <Row
-                      key={item.id}
-                      subtitle={subtitleParts.join(' · ')}
-                      title={item.kind_label || item.kind}
-                      value={`${sign}${formatCredits(item.delta_credits)}`}
-                    />
-                  );
-                })
-              )}
+            <GroupedSection
+              footer="完整的积分充值与模型消耗流水已统一收拢至「成本」页，支持按需折叠查看。"
+              title="积分消耗明细"
+            >
+              <Row
+                onPress={() => router.navigate('/(tabs)/budget')}
+                title="查看积分消耗明细"
+                value="在成本页查看 ›"
+              />
             </GroupedSection>
 
             <GroupedSection title="账户操作">
