@@ -20,8 +20,10 @@ import {
 } from '@/components/viz/JaiVizRenderer';
 import {
   JarvisUiPendingPlaceholder,
+  HtmlPreviewCard,
   JarvisUiSandboxCard,
 } from '@/components/viz/JarvisUiSandboxCard';
+import { extractHtmlPreviewTargets } from '@/services/sandbox/htmlPreview';
 import { splitContentWithViz } from '@/components/viz/vizSchema';
 import { MarkdownText } from './MarkdownText';
 import { ToolCallTraceBar } from './ToolCallTraceBar';
@@ -287,6 +289,15 @@ export function MessageBubble({
                 }
                 return <JaiVizPendingPlaceholder key={`pend-${idx}`} />;
               })}
+              {!isStreaming
+                ? extractHtmlPreviewTargets(message.content).map((t, idx) => (
+                    <HtmlPreviewCard
+                      key={`html-${idx}`}
+                      target={t}
+                      testID={`html-preview-card-${idx}`}
+                    />
+                  ))
+                : null}
             </View>
           ) : (
             <Text

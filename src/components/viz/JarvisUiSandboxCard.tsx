@@ -9,7 +9,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { WebViewMessageEvent, WebViewProps } from 'react-native-webview';
+import { HtmlPreviewModal, HTML_PREVIEW_ACCENT } from '@/components/chat/HtmlPreviewModal';
 import { FadeSlideIn, ScalePressable } from '@/components/ui';
+import {
+  HtmlPreviewError,
+  readWorkspaceHtml,
+  type HtmlPreviewTarget,
+} from '@/services/sandbox/htmlPreview';
 import { radii, spacing } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import {
@@ -216,7 +222,107 @@ export function JarvisUiSandboxCard({
   );
 }
 
+/**
+ * 聊天内 HTML 预览卡片：文件名 + 状态 + 「预览」按钮；
+ * 内联 HTML 直接打开弹窗，/workspace 路径经本地沙盒读取（≤512KB）。
+ */
+export function HtmlPreviewCard({
+  target,
+  testID = 'html-preview-card',
+}: {
+  target: HtmlPreviewTarget;
+  testID?: string;
+}) {
+  const theme = useColorTheme();
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [html, setHtml] = useState<string | null>(target.kind === 'inline' ? target.html : null);
+  const [error, setError] = useState<string | null>(null);
+
+  const handlePreview = async () => {
+    setError(null);
+    if (html !== null) {
+      setOpen(true);
+      return;
+    }
+    if (target.kind !== 'path') return;
+    setLoading(true);
+    try {
+      setHtml(await readWorkspaceHtml(target.path));
+      setOpen(true);
+    } catch (e) {
+      setError(e instanceof HtmlPreviewError ? e.message : '读取文件失败，请稍后重试。');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <View style={styles.wrapper}>
+      <View
+        style={[styles.htmlCard, { backgroundColor: theme.colors.bgSecondary, borderColor: theme.colors.cardBorder }]}
+        testID={testID}
+      >
+        <View style={styles.htmlInfo}>
+          <Text numberOfLines={1} style={[styles.htmlName, { color: theme.colors.text }]}>
+            {target.label}
+          </Text>
+          <Text style={[styles.htmlStatus, { color: theme.colors.textSecondary }]}>HTML 网页 · 可预览</Text>
+        </View>
+        <ScalePressable
+          accessibilityLabel={`预览 ${target.label}`}
+          accessibilityRole="button"
+          disabled={loading}
+          onPress={() => void handlePreview()}
+          style={[styles.htmlBtn, { backgroundColor: HTML_PREVIEW_ACCENT }]}
+          testID="html-preview-open"
+        >
+          {loading ? (
+            <ActivityIndicator color="#FFFFFF" size="small" />
+          ) : (
+            <Text style={styles.htmlBtnText}>预览</Text>
+          )}
+        </ScalePressable>
+      </View>
+      {error !== null ? (
+        <Text style={[styles.htmlError, { color: theme.colors.danger }]} testID="html-preview-error">
+          {error}
+        </Text>
+      ) : null}
+      {html !== null ? (
+        <HtmlPreviewModal
+          html={html}
+          onClose={() => setOpen(false)}
+          title={target.label}
+          visible={open}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  htmlCard: {
+    alignItems: 'center',
+    borderRadius: radii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  htmlInfo: { flex: 1 },
+  htmlName: { fontSize: 14, fontWeight: '600', lineHeight: 20 },
+  htmlStatus: { fontSize: 12, lineHeight: 16 },
+  htmlBtn: {
+    alignItems: 'center',
+    borderRadius: 14,
+    minWidth: 56,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  htmlBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  htmlError: { fontSize: 12, lineHeight: 16, marginTop: 4 },
   wrapper: {
     marginVertical: spacing.xs,
     width: '100%',
