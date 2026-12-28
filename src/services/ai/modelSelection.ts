@@ -3,6 +3,10 @@ import type { ReasoningEffort } from '@/types/chat';
 import type { FxRate, ModelConfig, PriceEntry, ProviderConfig } from '@/types/provider';
 import type { ProviderRepository } from '@/services/repositories/contracts';
 
+export const JARVISHUB_CLOUD_PROVIDER_ID = 'jarvishub-cloud';
+export const JARVISHUB_CLOUD_PROVIDER_NAME = 'JarvisHub 云端中枢';
+export const JARVISHUB_CLOUD_MODEL_PREFIX = 'cloud:';
+
 /** 新对话默认模型模式：沿用上次 / 固定默认。 */
 export type NewChatDefaultMode = 'last_used' | 'fixed';
 
@@ -18,10 +22,132 @@ export const DEFAULT_NEW_CHAT_CONFIG: NewChatDefaultConfig = {
   reasoningEffort: 'default',
 };
 
+export interface SelectableModelItem {
+  provider: ProviderConfig;
+  model: ModelConfig;
+  isCloud: boolean;
+}
+
+export interface BuildSelectableModelsInput {
+  providers: readonly ProviderConfig[];
+  modelsByProvider: Record<Id, readonly ModelConfig[]>;
+  cloudLoggedIn?: boolean;
+  cloudModels?: readonly ModelConfig[];
+  cloudProvider?: ProviderConfig | null;
+}
+
+/** 构造 JarvisHub 云端中枢的虚拟只读 Provider 配置（不依赖本地 apiKeyStore）。 */
+export function createJarvisHubCloudProvider(
+  baseUrl = 'https://api.trumpcard.cn',
+): ProviderConfig {
+  return {
+    id: JARVISHUB_CLOUD_PROVIDER_ID,
+    name: JARVISHUB_CLOUD_PROVIDER_NAME,
+    vendorPreset: 'custom',
+    protocol: 'openai_chat',
+    baseUrl,
+    chatCompletionsPath: '/v1/chat/completions',
+    modelsPath: '/v1/models',
+    enabled: true,
+    serviceType: 'pay_as_you_go',
+    presetKey: 'jarvishub',
+    allowInsecureHttp: false,
+    supportsStream: true,
+    supportsUsage: true,
+    supportsStreamUsage: true,
+    supportsModelsEndpoint: true,
+    health: {
+      status: 'ok',
+      checkedAt: null,
+      latencyMs: null,
+      errorCode: null,
+    },
+    sortOrder: -1,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
+
+/**
+ * 聚合所有当前可选模型（本地已启用 Provider 模型 + 已登录且启用的 JarvisHub 云端模型）。
+ *
+ * - 未登录时（cloudLoggedIn !== true）绝不暴露云端模型；
+ * - 已登录时，云端渠道不依赖本地 apiKeyStore，只要模型处于 enabled 即视为可用。
+ */
+export function buildSelectableModels(
+  input: BuildSelectableModelsInput,
+): SelectableModelItem[] {
+  const items: SelectableModelItem[] = [];
+
+  if (input.cloudLoggedIn === true && input.cloudModels && input.cloudModels.length > 0) {
+    const cloudProvider = input.cloudProvider ?? createJarvisHubCloudProvider();
+    if (cloudProvider.enabled) {
+      for (const model of input.cloudModels) {
+        if (!model.enabled) {
+          continue;
+        }
+        items.push({
+          provider: cloudProvider,
+          model,
+          isCloud: true,
+        });
+      }
+    }
+  }
+
+  for (const provider of input.providers) {
+    if (!provider.enabled) {
+      continue;
+    }
+    const list = input.modelsByProvider[provider.id] ?? [];
+    for (const model of list) {
+      if (!model.enabled) {
+        continue;
+      }
+      items.push({
+        provider,
+        model,
+        isCloud: false,
+      });
+    }
+  }
+
+  return items;
+}
+
+/** 从已登录的云端模型中挑选默认或首个已启用模型。 */
+export function pickDefaultCloudModel(
+  cloudModels: readonly ModelConfig[],
+  preferredApiModelId?: string | null,
+): ModelConfig | null {
+  const enabledModels = cloudModels.filter((model) => model.enabled);
+  if (enabledModels.length === 0) {
+    return null;
+  }
+  if (preferredApiModelId) {
+    const cloudId = preferredApiModelId.startsWith(JARVISHUB_CLOUD_MODEL_PREFIX)
+      ? preferredApiModelId
+      : `${JARVISHUB_CLOUD_MODEL_PREFIX}${preferredApiModelId}`;
+    const matched = enabledModels.find(
+      (model) => model.id === cloudId || model.apiModelId === preferredApiModelId,
+    );
+    if (matched !== undefined) {
+      return matched;
+    }
+  }
+  return enabledModels[0] ?? null;
+}
+
+export interface ResolveSelectionCloudOptions {
+  cloudLoggedIn?: boolean;
+  cloudModels?: readonly ModelConfig[];
+  cloudSelectedModelId?: string | null;
+}
+
 /**
  * 会话模型选择（T1.6.1）。
  *
- * 优先级：会话指定模型 → 默认模型设置 → 第一个启用 Provider 的第一个启用模型。
+ * 优先级：会话指定模型 → 默认模型设置 → 第一个启用 Provider 的第一个启用模型（含已登录云端模型）。
  * 只选 enabled 的 Provider 与模型；价格单独读取，允许为 null 交给上层报错。
  */
 
@@ -40,11 +166,19 @@ export type SelectionFailure = {
 export async function resolveChatSelection(
   repository: ProviderRepository,
   preferredModelId: Id | null,
+  cloudOptions?: ResolveSelectionCloudOptions,
 ): Promise<ResolvedSelection | SelectionFailure> {
   const providers = [...(await repository.listProviders())].filter(
     (provider) => provider.enabled,
   );
-  if (providers.length === 0) {
+  const enabledCloudModels =
+    cloudOptions?.cloudLoggedIn === true && cloudOptions.cloudModels
+      ? cloudOptions.cloudModels.filter((model) => model.enabled)
+      : [];
+  const cloudProvider =
+    enabledCloudModels.length > 0 ? createJarvisHubCloudProvider() : null;
+
+  if (providers.length === 0 && enabledCloudModels.length === 0) {
     return {
       reason: 'no_provider',
       message: '还没有可用的 Provider，请先在“Provider 管理”里配置并启用。',
@@ -69,6 +203,21 @@ export async function resolveChatSelection(
     modelId: Id | null,
   ): Promise<ResolvedSelection | null> => {
     if (modelId === null) {
+      return null;
+    }
+    if (
+      cloudProvider !== null &&
+      modelId.startsWith(JARVISHUB_CLOUD_MODEL_PREFIX)
+    ) {
+      const cloudModel = enabledCloudModels.find((m) => m.id === modelId);
+      if (cloudModel !== undefined) {
+        return {
+          provider: cloudProvider,
+          model: cloudModel,
+          price: null,
+          fxRate: null,
+        };
+      }
       return null;
     }
     const model = await repository.getModel(modelId);
@@ -126,7 +275,7 @@ export async function resolveChatSelection(
     return defaultSelection;
   }
 
-  // 3) 默认 Provider 的首个启用模型，再退回任意 Provider
+  // 4) 默认 Provider 的首个启用模型，再退回任意本地 Provider，最后兜底云端模型
   const defaultProviderId = await repository.getDefaultProviderId();
   const orderedProviders = [
     ...providers.filter((provider) => provider.id === defaultProviderId),
@@ -137,6 +286,21 @@ export async function resolveChatSelection(
     const first = models[0];
     if (first !== undefined) {
       return finalize(provider, first);
+    }
+  }
+
+  if (cloudProvider !== null) {
+    const fallbackCloud = pickDefaultCloudModel(
+      enabledCloudModels,
+      cloudOptions?.cloudSelectedModelId,
+    );
+    if (fallbackCloud !== null) {
+      return {
+        provider: cloudProvider,
+        model: fallbackCloud,
+        price: null,
+        fxRate: null,
+      };
     }
   }
 

@@ -10,10 +10,16 @@ import {
   useCloudSession,
 } from '@/services/auth/authClient';
 import { useChatStore } from '@/stores/chatStore';
+import { useProviderStore } from '@/stores/providerStore';
 
 export default function ModelPickerPage() {
   const theme = useColorTheme();
   const cloud = useCloudSession();
+  const cloudModelsInStore = useProviderStore((state) => state.cloudModels);
+  const visibleCloudModels = cloud.models.filter((item) => {
+    const matched = cloudModelsInStore.find((m) => m.apiModelId === item.id);
+    return matched === undefined || matched.enabled;
+  });
   const currentConversation = useChatStore((state) =>
     state.conversations.find(
       (conversation) => conversation.id === state.currentConversationId,
@@ -29,13 +35,13 @@ export default function ModelPickerPage() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.bg }]}>
-      {cloud.loggedIn && cloud.models.length > 0 ? (
+      {cloud.loggedIn && visibleCloudModels.length > 0 ? (
         <View style={styles.cloudSection}>
           <GroupedSection
             footer="选择 JarvisHub 云端模型将按积分计费；也可以在下方切回本地自带 Key 模型。"
             title="JarvisHub 云端模型"
           >
-            {cloud.models.map((item) => {
+            {visibleCloudModels.map((item) => {
               const cloudId = toCloudModelId(item.id);
               const isCurrent =
                 currentConversation?.modelId === cloudId ||

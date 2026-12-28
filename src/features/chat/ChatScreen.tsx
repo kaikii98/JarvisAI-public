@@ -67,6 +67,12 @@ import { copyToClipboard } from '@/utils/clipboard';
 import type { Id } from '@/types/jarvis-contracts';
 import { fuzzySearch } from '@/utils/fuzzySearch';
 import { useProviderStore } from '@/stores/providerStore';
+import { buildSelectableModels } from '@/services/ai/modelSelection';
+import {
+  fromCloudModelId,
+  isCloudModelId,
+  jarvisHubClient,
+} from '@/services/auth/authClient';
 import {
   extractModelReasoningTiers,
   mapTiersToChatEfforts,
@@ -108,45 +114,38 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
   const setPreferredModel = useChatStore((state) => state.setPreferredModel);
   const providers = useProviderStore((state) => state.providers);
   const modelsByProvider = useProviderStore((state) => state.modelsByProvider);
+  const cloudLoggedIn = useProviderStore((state) => state.cloudLoggedIn);
+  const cloudModels = useProviderStore((state) => state.cloudModels);
   const availableModels = useMemo(() => {
-    const items: {
-      model: (typeof modelsByProvider)[string][number];
-      providerName: string;
-      capLabel: string;
-    }[] = [];
-    for (const provider of providers) {
-      if (!provider.enabled) {
-        continue;
+    return buildSelectableModels({
+      providers,
+      modelsByProvider,
+      cloudLoggedIn,
+      cloudModels,
+    }).map(({ provider, model }) => {
+      const caps: string[] = [];
+      if (model.supportsImages) {
+        caps.push('识图');
       }
-      const list = modelsByProvider[provider.id] ?? [];
-      for (const model of list) {
-        if (!model.enabled) {
-          continue;
-        }
-        const caps: string[] = [];
-        if (model.supportsImages) {
-          caps.push('识图');
-        }
-        if (
-          model.thinkingMode === 'enabled' ||
-          (model.thinkingMode !== 'disabled' &&
-            model.reasoningOptions !== null &&
-            model.reasoningOptions.length > 0)
-        ) {
-          caps.push('思考');
-        }
-        items.push({
-          model,
-          providerName: provider.name,
-          capLabel: caps.length > 0 ? ` · ${caps.join('/')}` : '',
-        });
+      if (
+        model.thinkingMode === 'enabled' ||
+        (model.thinkingMode !== 'disabled' &&
+          model.reasoningOptions !== null &&
+          model.reasoningOptions.length > 0)
+      ) {
+        caps.push('思考');
       }
-    }
-    return items;
-  }, [providers, modelsByProvider]);
+      return {
+        model,
+        providerName: provider.name,
+        capLabel: caps.length > 0 ? ` · ${caps.join('/')}` : '',
+      };
+    });
+  }, [providers, modelsByProvider, cloudLoggedIn, cloudModels]);
 
   const activeModelConfig = selection?.modelId
     ? availableModels.find((item) => item.model.id === selection.modelId)?.model ??
+      cloudModels.find((m) => m.id === selection.modelId) ??
       Object.values(modelsByProvider)
         .flat()
         .find((m) => m.id === selection.modelId) ??
@@ -444,6 +443,9 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
     } else if (nextAllowed.length === 0 && reasoningEffort !== 'default') {
       setReasoningEffort('default');
     }
+    if (isCloudModelId(target.id)) {
+      void jarvisHubClient.setSelectedModelId(fromCloudModelId(target.id));
+    }
     void setPreferredModel(target.id);
   };
 
@@ -467,7 +469,7 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
     if (isHydrated) {
       void refreshSelection();
     }
-  }, [currentConversationId, isHydrated, refreshSelection]);
+  }, [currentConversationId, isHydrated, cloudLoggedIn, cloudModels.length, refreshSelection]);
 
   // 记忆来源展示开关读自 JME 设置；设置页已 hydrate 过时这里是幂等的。
   useEffect(() => {

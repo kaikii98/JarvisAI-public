@@ -34,6 +34,8 @@ import {
 import { validateModelConfig } from '@/services/providers/providerValidator';
 import {
   DEFAULT_NEW_CHAT_CONFIG,
+  JARVISHUB_CLOUD_MODEL_PREFIX,
+  JARVISHUB_CLOUD_PROVIDER_ID,
   type NewChatDefaultConfig,
 } from '@/services/ai/modelSelection';
 import { logger } from '@/utils/logger';
@@ -73,10 +75,21 @@ export type ProviderTestSummary =
 
 export type KeyStatus = { saved: boolean; maskedTail: string | null };
 
+export interface CloudModelSyncInput {
+  id: string;
+  display_name?: string;
+  description?: string;
+}
+
 type ProviderState = {
   providers: ProviderConfig[];
   modelsByProvider: Record<Id, ModelConfig[]>;
   pricesByModel: Record<Id, PriceEntry | null>;
+  /** JarvisHub 云端中枢登录态与已同步的云端模型（内存态，不依赖本地 apiKeyStore）。 */
+  cloudLoggedIn: boolean;
+  cloudModels: ModelConfig[];
+  /** 记录用户手动关闭过的云端模型 ID，再次同步时保留关闭状态。 */
+  disabledCloudModelIds: Record<Id, true>;
   defaultProviderId: Id | null;
   defaultModelId: Id | null;
   newChatDefault: NewChatDefaultConfig;
@@ -148,6 +161,15 @@ type ProviderState = {
     modelId?: Id,
     options?: { mode?: 'models_first' | 'real_chat' },
   ) => Promise<void>;
+  /** 同步 JarvisHub 云端模型（首次同步默认 enabled: true，再次同步保留手动关闭状态）。 */
+  syncCloudModels: (
+    models: readonly CloudModelSyncInput[],
+    options?: { loggedIn?: boolean },
+  ) => void;
+  /** 手动启用/禁用单个云端模型。 */
+  setCloudModelEnabled: (modelId: Id, enabled: boolean) => void;
+  /** 退出登录或会话失效时清空不可用的云端模型。 */
+  clearCloudModels: () => void;
   /** 仅测试使用：清空内存状态（不清数据库），用于重开库后的重新 hydrate。 */
   resetStoreForTest: () => void;
 };
@@ -226,6 +248,9 @@ export const useProviderStore = create<ProviderState>((set, get) => {
     providers: [],
     modelsByProvider: {},
     pricesByModel: {},
+    cloudLoggedIn: false,
+    cloudModels: [],
+    disabledCloudModelIds: {},
     defaultProviderId: null,
     defaultModelId: null,
     newChatDefault: { ...DEFAULT_NEW_CHAT_CONFIG },
@@ -803,11 +828,88 @@ export const useProviderStore = create<ProviderState>((set, get) => {
       }
     },
 
+    syncCloudModels: (models, options) => {
+      const loggedIn = options?.loggedIn ?? true;
+      if (!loggedIn) {
+        set({ cloudLoggedIn: false, cloudModels: [] });
+        return;
+      }
+      const disabledMap = get().disabledCloudModelIds;
+      const now = Date.now();
+      const mapped: ModelConfig[] = models.map((item) => {
+        const cloudId = item.id.startsWith(JARVISHUB_CLOUD_MODEL_PREFIX)
+          ? item.id
+          : `${JARVISHUB_CLOUD_MODEL_PREFIX}${item.id}`;
+        const apiModelId = item.id.startsWith(JARVISHUB_CLOUD_MODEL_PREFIX)
+          ? item.id.slice(JARVISHUB_CLOUD_MODEL_PREFIX.length)
+          : item.id;
+        return {
+          id: cloudId,
+          providerId: JARVISHUB_CLOUD_PROVIDER_ID,
+          apiModelId,
+          displayName: item.display_name?.trim() || apiModelId,
+          roleTag: null,
+          enabled: disabledMap[cloudId] !== true,
+          contextWindowTokens: 32_768,
+          maxOutputTokens: 4096,
+          maxTokensField: 'max_tokens',
+          thinkingMode: 'omit',
+          supportsTemperature: true,
+          supportsImages: false,
+          supportsTools: true,
+          reasoningOptions: null,
+          defaultThinkingLevel: null,
+          metadataSource: 'jarvishub',
+          metadataUpdatedAt: now,
+          metadataVerifiedAt: now,
+          contextStatus: 'verified',
+          reasoningStatus: 'unknown',
+          isUserModified: false,
+          metadataNote: item.description ?? null,
+          firstReplyDelayMs: 30_000,
+          idleTimeoutMs: 60_000,
+          createdAt: now,
+          updatedAt: now,
+        };
+      });
+      set({
+        cloudLoggedIn: true,
+        cloudModels: mapped,
+      });
+    },
+
+    setCloudModelEnabled: (modelId, enabled) => {
+      set((state) => {
+        const nextDisabled = { ...state.disabledCloudModelIds };
+        if (enabled) {
+          delete nextDisabled[modelId];
+        } else {
+          nextDisabled[modelId] = true;
+        }
+        return {
+          disabledCloudModelIds: nextDisabled,
+          cloudModels: state.cloudModels.map((model) =>
+            model.id === modelId ? { ...model, enabled } : model,
+          ),
+        };
+      });
+    },
+
+    clearCloudModels: () => {
+      set({
+        cloudLoggedIn: false,
+        cloudModels: [],
+      });
+    },
+
     resetStoreForTest: () => {
       set({
         providers: [],
         modelsByProvider: {},
         pricesByModel: {},
+        cloudLoggedIn: false,
+        cloudModels: [],
+        disabledCloudModelIds: {},
         defaultProviderId: null,
         defaultModelId: null,
         newChatDefault: { ...DEFAULT_NEW_CHAT_CONFIG },

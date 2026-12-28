@@ -82,6 +82,7 @@ import {
   jarvisHubClient,
   toCloudModelId,
 } from '@/services/auth/authClient';
+import { useProviderStore } from '@/stores/providerStore';
 
 /**
  * 真实对话引擎（T1.6）。
@@ -352,18 +353,31 @@ export class RealChatEngine implements ChatEngine {
     if (!snap.loggedIn || snap.models.length === 0) {
       return null;
     }
+    const storeCloudModels = useProviderStore.getState().cloudModels;
+    const enabledSet =
+      storeCloudModels.length > 0
+        ? new Set(storeCloudModels.filter((m) => m.enabled).map((m) => m.apiModelId))
+        : null;
+    const availableCloudModels =
+      enabledSet !== null
+        ? snap.models.filter((m) => enabledSet.has(m.id))
+        : snap.models;
+    if (availableCloudModels.length === 0) {
+      return null;
+    }
     const targetApiId = isCloudModelId(preferredModelId)
       ? fromCloudModelId(preferredModelId!)
       : snap.selectedModelId;
     const matched =
-      (targetApiId ? snap.models.find((m) => m.id === targetApiId) : undefined) ??
-      snap.models[0];
+      (targetApiId
+        ? availableCloudModels.find((m) => m.id === targetApiId)
+        : undefined) ?? availableCloudModels[0];
     if (!matched) {
       return null;
     }
     return {
       providerId: CLOUD_PROVIDER_ID,
-      providerName: 'JarvisHub 云端',
+      providerName: 'JarvisHub 云端中枢',
       serviceType: 'pay_as_you_go',
       modelId: toCloudModelId(matched.id),
       modelName: matched.display_name || matched.id,
@@ -371,6 +385,16 @@ export class RealChatEngine implements ChatEngine {
       currency: 'CNY',
       inputPerMtok: null,
       outputPerMtok: null,
+    };
+  }
+
+  private getCloudSelectionOptions() {
+    const snap = jarvisHubClient.getSnapshot();
+    const storeState = useProviderStore.getState();
+    return {
+      cloudLoggedIn: snap.loggedIn || storeState.cloudLoggedIn,
+      cloudModels: storeState.cloudModels,
+      cloudSelectedModelId: snap.selectedModelId,
     };
   }
 
@@ -390,6 +414,7 @@ export class RealChatEngine implements ChatEngine {
     const resolved = await resolveChatSelection(
       this.deps.providerRepo,
       input.preferredModelId,
+      this.getCloudSelectionOptions(),
     );
     if ('reason' in resolved) {
       const cloudFallback = this.resolveCloudSelection(null);
@@ -398,6 +423,13 @@ export class RealChatEngine implements ChatEngine {
         return { ok: true, selection: cloudFallback, budget: status };
       }
       return { ok: false, reason: resolved.reason, message: resolved.message };
+    }
+    if (resolved.provider.id === CLOUD_PROVIDER_ID) {
+      const cloudResolved = this.resolveCloudSelection(resolved.model.id);
+      if (cloudResolved !== null) {
+        const status = await this.deps.budget.status();
+        return { ok: true, selection: cloudResolved, budget: status };
+      }
     }
 
     const hasKey = await this.deps.keyStore
@@ -455,11 +487,17 @@ export class RealChatEngine implements ChatEngine {
       const candidate = await resolveChatSelection(
         this.deps.providerRepo,
         input.preferredModelId,
+        this.getCloudSelectionOptions(),
       );
       if ('reason' in candidate) {
         cloudSelection = this.resolveCloudSelection(null);
         if (cloudSelection === null) {
           return this.failure(candidate.reason, candidate.message, null);
+        }
+      } else if (candidate.provider.id === CLOUD_PROVIDER_ID) {
+        cloudSelection = this.resolveCloudSelection(candidate.model.id);
+        if (cloudSelection === null) {
+          return this.failure('no_model', '云端模型当前不可用，请重新同步或切换模型。', null);
         }
       } else {
         const candidateInfo = toSelectionInfo(candidate);

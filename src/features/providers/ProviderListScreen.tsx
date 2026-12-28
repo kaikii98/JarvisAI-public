@@ -18,13 +18,21 @@ import {
 import type { SegmentedControlOption } from '@/components/ui/SegmentedControl';
 import { radii, spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
-import { useCloudSession } from '@/services/auth/authClient';
+import {
+  fromCloudModelId,
+  isCloudModelId,
+  jarvisHubClient,
+  useCloudSession,
+} from '@/services/auth/authClient';
 import { formatMicroCny } from '@/services/budget/budgetGuard';
-import type { NewChatDefaultMode } from '@/services/ai/modelSelection';
+import {
+  buildSelectableModels,
+  type NewChatDefaultMode,
+} from '@/services/ai/modelSelection';
 import { syncModelsWithDesktop } from '@/services/providers/modelSyncService';
 import { useProviderStore } from '@/stores/providerStore';
 import type { ReasoningEffort } from '@/types/chat';
-import type { ModelConfig, ProviderConfig } from '@/types/provider';
+import type { ProviderConfig } from '@/types/provider';
 import { getSecureStorageFullLabel } from '@/utils/platformStorageLabel';
 import { PROVIDER_TEAL, PROVIDER_TEAL_SOFT } from './ModelTuneSheet';
 import { ShareImportSheet } from './ProviderShareSheets';
@@ -61,6 +69,8 @@ export function ProviderListScreen() {
 
   const providers = useProviderStore((state) => state.providers);
   const modelsByProvider = useProviderStore((state) => state.modelsByProvider);
+  const cloudLoggedIn = useProviderStore((state) => state.cloudLoggedIn);
+  const cloudModels = useProviderStore((state) => state.cloudModels);
   const keyStatus = useProviderStore((state) => state.keyStatus);
   const sessionHeaders = useProviderStore((state) => state.sessionHeaders);
   const newChatDefault = useProviderStore((state) => state.newChatDefault);
@@ -103,20 +113,13 @@ export function ProviderListScreen() {
   };
 
   const enabledModelCandidates = useMemo(() => {
-    const items: { provider: ProviderConfig; model: ModelConfig }[] = [];
-    for (const provider of providers) {
-      if (!provider.enabled) {
-        continue;
-      }
-      const list = modelsByProvider[provider.id] ?? [];
-      for (const model of list) {
-        if (model.enabled) {
-          items.push({ provider, model });
-        }
-      }
-    }
-    return items;
-  }, [providers, modelsByProvider]);
+    return buildSelectableModels({
+      providers,
+      modelsByProvider,
+      cloudLoggedIn,
+      cloudModels,
+    });
+  }, [providers, modelsByProvider, cloudLoggedIn, cloudModels]);
 
   const activeDefaultSelection = useMemo(() => {
     const targetId =
@@ -849,6 +852,11 @@ export function ProviderListScreen() {
                       <Pressable
                         key={model.id}
                         onPress={() => {
+                          if (isCloudModelId(model.id)) {
+                            void jarvisHubClient.setSelectedModelId(
+                              fromCloudModelId(model.id),
+                            );
+                          }
                           void setNewChatDefault({ modelId: model.id });
                           setDefaultPickerOpen(false);
                         }}
