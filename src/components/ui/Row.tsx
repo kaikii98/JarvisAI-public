@@ -17,6 +17,7 @@ type RowProps = {
   value?: string;
   right?: ReactNode;
   onPress?: () => void;
+  disabled?: boolean;
   destructive?: boolean;
   style?: StyleProp<ViewStyle>;
   /** 标题最大行数（默认 1：超长名称尾部省略，禁止逐字竖排）。 */
@@ -34,6 +35,7 @@ export function Row({
   value,
   right,
   onPress,
+  disabled = false,
   destructive = false,
   style,
   titleLines = 1,
@@ -42,7 +44,11 @@ export function Row({
   icon,
 }: RowProps) {
   const theme = useColorTheme();
-  const titleColor = destructive ? theme.colors.danger : theme.colors.text;
+  const titleColor = destructive
+    ? theme.colors.danger
+    : disabled
+      ? theme.colors.textTertiary
+      : theme.colors.text;
 
   const content = (
     <>
@@ -79,7 +85,7 @@ export function Row({
             {value}
           </Text>
         ) : null}
-        {onPress !== undefined ? (
+        {onPress !== undefined && !disabled ? (
           <Text
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
@@ -92,7 +98,7 @@ export function Row({
     </>
   );
 
-  if (onPress !== undefined) {
+  if (onPress !== undefined && !disabled) {
     return (
       <Pressable
         accessibilityRole="button"
@@ -108,7 +114,14 @@ export function Row({
     );
   }
 
-  return <View style={[styles.row, style]}>{content}</View>;
+  return (
+    <View
+      accessibilityState={disabled ? { disabled: true } : undefined}
+      style={[styles.row, disabled && styles.disabledRow, style]}
+    >
+      {content}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -119,6 +132,9 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
+  },
+  disabledRow: {
+    opacity: 0.48,
   },
   titleBlock: {
     flexShrink: 1,

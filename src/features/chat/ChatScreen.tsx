@@ -44,6 +44,7 @@ import { useJmeStore } from '@/stores/jmeStore';
 import { useJmrStore } from '@/stores/jmrStore';
 import { useRemoteSessionStore } from '@/stores/remoteSessionStore';
 import { useVoiceStore } from '@/stores/voiceStore';
+import { ENABLE_VOICE_FEATURES } from '@/services/voice/voiceFeatureFlag';
 import { useSandboxStore } from '@/stores/sandboxStore';
 import {
   stopAgentForegroundService,
@@ -853,7 +854,11 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
             isTranscribingVoice={isTranscribingQuickVoice}
             onChangeText={setDraft}
             onOpenAttachmentMenu={remoteMode ? undefined : handleOpenAttachmentMenu}
-            onOpenVoiceMode={remoteMode ? undefined : () => setVoiceModeOpen(true)}
+            onOpenVoiceMode={
+              ENABLE_VOICE_FEATURES && !remoteMode
+                ? () => setVoiceModeOpen(true)
+                : undefined
+            }
             onPreviewAttachment={setPreviewImageUri}
             onRemoveAttachment={(id) =>
               setPendingAttachments((prev) => prev.filter((item) => item.id !== id))

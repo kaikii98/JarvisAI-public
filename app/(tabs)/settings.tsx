@@ -16,8 +16,6 @@ import { Button, GroupedSection, Row, Screen, SegmentedControl } from '@/compone
 import type { SegmentedControlOption } from '@/components/ui/SegmentedControl';
 import type { ThemePreference } from '@/types/settings';
 import { DesktopLinkSection } from '@/features/desktop/DesktopLinkSection';
-import { JAILBREAK_LEVEL_LABELS } from '@/types/jailbreak';
-import { useJailbreakStore } from '@/stores/jailbreakStore';
 import { spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import { canUserAccessAdmin } from '@/services/auth/authClient';
@@ -82,7 +80,6 @@ export default function SettingsScreen() {
   const setWebSearchMode = useChatStore((state) => state.setWebSearchMode);
   const jaiFastModelRef = useSettingsStore((state) => state.jaiFastModelRef);
   const setJaiFastModelRef = useSettingsStore((state) => state.setJaiFastModelRef);
-  const jailbreakLevel = useJailbreakStore((state) => state.profile.level);
   const hydratePersonas = usePersonaStore((state) => state.hydrate);
   const hydrateProviders = useProviderStore((state) => state.hydrate);
   const providers = useProviderStore((state) => state.providers);
@@ -122,11 +119,6 @@ export default function SettingsScreen() {
       ? '跟随主力模型'
       : (fastModelOptions.find((item) => item.id === jaiFastModelRef)?.label ??
           jaiFastModelRef);
-
-  const sttProviderLabel =
-    voiceSettings.sttProviderId === null
-      ? `自动 · ${voiceSettings.sttModel}`
-      : `${providers.find((p) => p.id === voiceSettings.sttProviderId)?.name ?? '已选服务商'} · ${voiceSettings.sttModel}`;
 
   const showPrivacy = () => {
     Alert.alert(
@@ -335,47 +327,106 @@ export default function SettingsScreen() {
         </View>
       </GroupedSection>
 
-      <GroupedSection title="语音交互">
-        <View style={styles.themeRow}>
-          <Text style={[styles.themeLabel, { color: theme.colors.text }]}>
+      <GroupedSection footer="语音功能暂已下线，当前版本不可使用。" title="语音交互">
+        <View style={[styles.themeRow, { opacity: 0.48 }]} pointerEvents="none">
+          <Text style={[styles.themeLabel, { color: theme.colors.textTertiary, flex: 1 }]}>
             语音模式下自动播报回复
           </Text>
+          <View
+            style={[
+              styles.comingSoonPill,
+              {
+                backgroundColor: theme.colors.controlBg,
+                borderColor: theme.colors.separator,
+              },
+            ]}
+          >
+            <Text style={[styles.comingSoonText, { color: theme.colors.textSecondary }]}>
+              已下线
+            </Text>
+          </View>
           <Switch
-            onValueChange={(next) => {
-              void updateVoiceSettings({ autoSpeakInVoiceMode: next });
-            }}
+            disabled
+            onValueChange={() => {}}
             testID="settings-voice-autospeak"
-            value={voiceSettings.autoSpeakInVoiceMode}
+            value={false}
           />
         </View>
         <Row
+          disabled
           icon={{ name: 'waveform', tone: 'blue' }}
-          onPress={() => setSttPickerOpen(true)}
+          right={
+            <View
+              style={[
+                styles.comingSoonPill,
+                {
+                  backgroundColor: theme.colors.controlBg,
+                  borderColor: theme.colors.separator,
+                },
+              ]}
+            >
+              <Text style={[styles.comingSoonText, { color: theme.colors.textSecondary }]}>
+                已下线
+              </Text>
+            </View>
+          }
+          subtitle="语音功能暂已下线"
           title="语音转文字（STT）服务"
-          value={sttProviderLabel}
         />
-        <View style={styles.themeRow}>
-          <Text style={[styles.themeLabel, { color: theme.colors.text }]}>
+        <View style={[styles.themeRow, { opacity: 0.48 }]} pointerEvents="none">
+          <Text style={[styles.themeLabel, { color: theme.colors.textTertiary }]}>
             播报语速
           </Text>
           <View style={{ flex: 1 }}>
             <SegmentedControl
-              onChange={(next) => {
-                void updateVoiceSettings({ speechRate: next });
-              }}
+              disabled
+              onChange={() => {}}
               options={SPEECH_RATE_OPTIONS}
               value={voiceSettings.speechRate}
             />
+          </View>
+          <View
+            style={[
+              styles.comingSoonPill,
+              {
+                backgroundColor: theme.colors.controlBg,
+                borderColor: theme.colors.separator,
+              },
+            ]}
+          >
+            <Text style={[styles.comingSoonText, { color: theme.colors.textSecondary }]}>
+              已下线
+            </Text>
           </View>
         </View>
       </GroupedSection>
 
       <GroupedSection title="高级">
         <Row
+          disabled
           icon={{ name: 'lock.slash.fill', tone: 'orange' }}
-          onPress={() => router.push('/jailbreak')}
+          right={
+            <View
+              style={[
+                styles.comingSoonPill,
+                {
+                  backgroundColor: theme.colors.controlBg,
+                  borderColor: theme.colors.separator,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.comingSoonText,
+                  { color: theme.colors.textSecondary },
+                ]}
+              >
+                待上线
+              </Text>
+            </View>
+          }
+          subtitle="该功能暂未开放"
           title="破甲模式"
-          value={JAILBREAK_LEVEL_LABELS[jailbreakLevel]}
         />
         <Row
           icon={{ name: 'hand.raised.fill', tone: 'red' }}
@@ -594,6 +645,16 @@ const styles = StyleSheet.create({
     minHeight: 56,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
+  },
+  comingSoonPill: {
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+  },
+  comingSoonText: {
+    ...typography.caption,
+    fontWeight: '600',
   },
   themeLabel: {
     ...typography.body,

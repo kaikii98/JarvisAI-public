@@ -19,6 +19,7 @@ type SegmentedControlProps<T extends string> = {
   options: readonly SegmentedControlOption<T>[];
   value: T;
   onChange: (value: T) => void;
+  disabled?: boolean;
   /** pill：胶囊选中块；underline：下划线选中态（用于分类 Tab）。 */
   appearance?: SegmentedControlAppearance;
 };
@@ -27,6 +28,7 @@ export function SegmentedControl<T extends string>({
   options,
   value,
   onChange,
+  disabled = false,
   appearance = 'pill',
 }: SegmentedControlProps<T>) {
   const theme = useColorTheme();
@@ -81,16 +83,24 @@ export function SegmentedControl<T extends string>({
   return (
     <View
       accessibilityRole="tablist"
-      style={[styles.container, { backgroundColor: theme.colors.bgSecondary }]}
+      pointerEvents={disabled ? 'none' : 'auto'}
+      style={[
+        styles.container,
+        { backgroundColor: theme.colors.bgSecondary },
+        disabled && { opacity: 0.48 },
+      ]}
     >
       {options.map((option) => {
         const selected = option.value === value;
         return (
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ selected }}
+            accessibilityState={{ selected, disabled }}
+            disabled={disabled}
             key={option.value}
-            onPress={() => onChange(option.value)}
+            onPress={() => {
+              if (!disabled) onChange(option.value);
+            }}
             style={[
               styles.segment,
               selected && { backgroundColor: theme.colors.controlSelectedBg },

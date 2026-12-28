@@ -1,4 +1,5 @@
-import { Screen } from '@/components/ui';
+import { View } from 'react-native';
+import { Banner, Screen } from '@/components/ui';
 import { JailbreakSettingsSection } from '@/features/settings/JailbreakSettingsSection';
 
 /**
@@ -9,8 +10,11 @@ import { JailbreakSettingsSection } from '@/features/settings/JailbreakSettingsS
  */
 export default function JailbreakScreen() {
   return (
-    <Screen subtitle="内容策略、档位与拒答抑制。" title="破甲模式">
-      <JailbreakSettingsSection />
+    <Screen subtitle="该功能待上线，当前仅作只读展示。" title="破甲模式">
+      <Banner message="破甲模式待上线，当前暂不支持切换或修改配置。" variant="info" />
+      <View pointerEvents="none" style={{ opacity: 0.45 }}>
+        <JailbreakSettingsSection />
+      </View>
     </Screen>
   );
 }

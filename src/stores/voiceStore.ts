@@ -7,6 +7,7 @@ import {
   type VoiceSettings,
 } from '@/services/voice/voiceSettings';
 import { ttsPlayer } from '@/services/voice/ttsPlayer';
+import { ENABLE_VOICE_FEATURES } from '@/services/voice/voiceFeatureFlag';
 
 /**
  * JVA-01：语音设置与当前消息朗读状态管理。
@@ -49,6 +50,10 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
   },
 
   speakMessage: async (messageId, content) => {
+    if (!ENABLE_VOICE_FEATURES) {
+      set({ speakingMessageId: null });
+      return;
+    }
     if (get().speakingMessageId === messageId) {
       await get().stopSpeaking();
       return;

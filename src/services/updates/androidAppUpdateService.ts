@@ -148,6 +148,43 @@ export function getNativeApkInstaller(): NativeApkInstallerBridge | null {
   return mod ?? null;
 }
 
+export function formatUpdateCheckErrorMessage(detail: {
+  httpStatus?: number;
+  invalidManifest?: boolean;
+  error?: unknown;
+}): string {
+  if (typeof detail.httpStatus === 'number') {
+    return `检查更新失败（HTTP ${detail.httpStatus}）`;
+  }
+  if (detail.invalidManifest) {
+    return '检查更新失败（清单格式无效）';
+  }
+  const errObj = detail.error;
+  const errName = errObj instanceof Error ? errObj.name : '';
+  const rawMsg =
+    errObj instanceof Error
+      ? errObj.message
+      : typeof errObj === 'string'
+        ? errObj
+        : '';
+  const lower = `${errName} ${rawMsg}`.toLowerCase();
+
+  if (errName === 'AbortError' || lower.includes('abort') || lower.includes('timeout')) {
+    return '检查更新失败（请求超时）';
+  }
+  if (lower.includes('ssl') || lower.includes('tls') || lower.includes('cert') || lower.includes('trust')) {
+    return '检查更新失败（TLS/证书异常）';
+  }
+  if (lower.includes('network') || lower.includes('failed to fetch')) {
+    return '检查更新失败（网络请求失败）';
+  }
+  if (lower.includes('json') || lower.includes('unexpected token')) {
+    return '检查更新失败（响应解析失败）';
+  }
+  const tag = (errName && errName !== 'Error' ? errName : rawMsg).trim().slice(0, 32);
+  return tag ? `检查更新失败（${tag}）` : '检查更新失败（未知错误）';
+}
+
 export function isValidHttpsUrl(rawUrl: unknown): rawUrl is string {
   if (typeof rawUrl !== 'string') {
     return false;
@@ -387,7 +424,7 @@ export async function checkAndroidAppUpdate(options: {
         shouldPrompt: false,
         localVersion: localInfo.version,
         localVersionCode: localInfo.versionCode,
-        message: silent ? '' : '检查失败，请稍后重试',
+        message: silent ? '' : formatUpdateCheckErrorMessage({ httpStatus: response.status }),
         error: `HTTP ${response.status}`,
       };
     }
@@ -403,7 +440,7 @@ export async function checkAndroidAppUpdate(options: {
         shouldPrompt: false,
         localVersion: localInfo.version,
         localVersionCode: localInfo.versionCode,
-        message: silent ? '' : '检查失败，请稍后重试',
+        message: silent ? '' : formatUpdateCheckErrorMessage({ invalidManifest: true }),
         error: 'invalid manifest',
       };
     }
@@ -450,7 +487,7 @@ export async function checkAndroidAppUpdate(options: {
       shouldPrompt: false,
       localVersion: localInfo.version,
       localVersionCode: localInfo.versionCode,
-      message: silent ? '' : '检查失败，请稍后重试',
+      message: silent ? '' : formatUpdateCheckErrorMessage({ error: err }),
       error: err instanceof Error ? err.message : String(err),
     };
   } finally {

@@ -8,6 +8,7 @@ import {
 } from '@/constants/appUpdate';
 import {
   checkAndroidAppUpdate,
+  formatUpdateCheckErrorMessage,
   getNativeApkInstaller,
   isValidHttpsUrl,
   normalizeSha256,
@@ -338,7 +339,7 @@ export async function checkUnifiedAndroidUpdate(options: {
       return {
         kind: 'error',
         silent,
-        message: silent ? '' : '检查失败，请稍后重试',
+        message: silent ? '' : formatUpdateCheckErrorMessage({ httpStatus: response.status }),
         error: `OTA HTTP ${response.status}`,
       };
     }
@@ -357,7 +358,7 @@ export async function checkUnifiedAndroidUpdate(options: {
       return {
         kind: 'error',
         silent,
-        message: silent ? '' : '检查失败，请稍后重试',
+        message: silent ? '' : formatUpdateCheckErrorMessage({ invalidManifest: true }),
         error: 'invalid ota manifest',
       };
     }
@@ -418,7 +419,7 @@ export async function checkUnifiedAndroidUpdate(options: {
     return {
       kind: 'error',
       silent,
-      message: silent ? '' : '检查失败，请稍后重试',
+      message: silent ? '' : formatUpdateCheckErrorMessage({ error: err }),
       error: err instanceof Error ? err.message : String(err),
     };
   } finally {

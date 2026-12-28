@@ -21,6 +21,7 @@ import { ttsPlayer } from '@/services/voice/ttsPlayer';
 import { speechRateToNumber } from '@/services/voice/voiceSettings';
 import { useChatStore } from '@/stores/chatStore';
 import { useVoiceStore } from '@/stores/voiceStore';
+import { ENABLE_VOICE_FEATURES } from '@/services/voice/voiceFeatureFlag';
 
 /**
  * JVA-01：沉浸连续语音对话弹窗（可随时打断）。
@@ -151,7 +152,7 @@ export function VoiceModeModal({ visible, onClose }: VoiceModeModalProps) {
 
     setReplySubtitle(answerText);
 
-    if (!voiceSettings.autoSpeakInVoiceMode) {
+    if (!ENABLE_VOICE_FEATURES || !voiceSettings.autoSpeakInVoiceMode) {
       setPhase('idle');
       return;
     }

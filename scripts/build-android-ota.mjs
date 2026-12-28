@@ -90,6 +90,18 @@ function findExportedAndroidBundle(exportDir) {
   if (!fs.existsSync(jsDir)) {
     throw new Error(`未找到导出的 JS 目录: ${jsDir}`);
   }
+  const androidSubDir = path.join(jsDir, 'android');
+  if (fs.existsSync(androidSubDir)) {
+    const subFiles = fs.readdirSync(androidSubDir);
+    const subHbc = subFiles.find((f) => f.endsWith('.hbc'));
+    if (subHbc) {
+      return path.join(androidSubDir, subHbc);
+    }
+    const subJs = subFiles.find((f) => f.endsWith('.js'));
+    if (subJs) {
+      return path.join(androidSubDir, subJs);
+    }
+  }
   const files = fs.readdirSync(jsDir);
   const hbc = files.find((f) => f.startsWith('android-') && f.endsWith('.hbc'));
   if (hbc) {
@@ -99,7 +111,7 @@ function findExportedAndroidBundle(exportDir) {
   if (js) {
     return path.join(jsDir, js);
   }
-  throw new Error(`在 ${jsDir} 中未找到 android-*.hbc 或 android-*.js`);
+  throw new Error(`在 ${jsDir} 中未找到 android-*.hbc 或 android/*.hbc`);
 }
 
 function main() {

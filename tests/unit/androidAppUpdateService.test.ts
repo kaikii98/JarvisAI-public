@@ -228,7 +228,7 @@ describe('androidAppUpdateService', () => {
       dismissedStore: createMemoryDismissedStore(),
     });
     expect(manualErr.status).toBe('error');
-    expect(manualErr.message).toBe('检查失败，请稍后重试');
+    expect(manualErr.message).toBe('检查更新失败（网络请求失败）');
   });
 
   test('downloadAndInstallAndroidUpdate rejects SHA-256 mismatch, deletes temp file, and never installs', async () => {
