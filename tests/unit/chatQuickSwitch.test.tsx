@@ -156,10 +156,57 @@ describe('聊天页快捷切换（T1.7）', () => {
     expect(useChatStore.getState().currentConversationId).not.toBeNull();
   });
 
-  it('点击顶部模型胶囊可切换思考档位并进入 ModelPickerScreen', async () => {
+  it('点击顶部模型胶囊可在悬浮菜单就地切换模型、联动回退思考档位且不跳转页面', async () => {
+    const provider = useProviderStore.getState().providers[0]!;
+    const secondModel = await providerRepository.createModel({
+      providerId: provider.id,
+      apiModelId: 'deepseek-lite',
+      displayName: '轻量模型',
+      roleTag: null,
+      enabled: true,
+      contextWindowTokens: 32768,
+      maxOutputTokens: 4096,
+      maxTokensField: 'max_tokens',
+      thinkingMode: 'enabled',
+      supportsTemperature: true,
+      supportsImages: true,
+      reasoningOptions: [{ type: 'effort', values: ['none', 'low'] }],
+      firstReplyDelayMs: 60000,
+      idleTimeoutMs: 45000,
+    });
+    await useProviderStore.getState().hydrate(true);
+    const allModels = useProviderStore.getState().modelsByProvider[provider.id]!;
+    const firstModel = allModels.find((m) => m.id !== secondModel.id)!;
+
+    // 让测试引擎的 preflight 按 preferredModelId 返回真实模型信息
+    const baseEngine = createFakeChatEngine({ chunkDelayMs: 1 });
+    setChatEngine({
+      ...baseEngine,
+      async preflight(input) {
+        const target =
+          allModels.find((m) => m.id === input.preferredModelId) ?? firstModel;
+        return {
+          ok: true,
+          selection: {
+            providerId: provider.id,
+            providerName: provider.name,
+            serviceType: provider.serviceType,
+            modelId: target.id,
+            modelName: target.displayName,
+            apiModelId: target.apiModelId,
+            currency: 'CNY',
+            inputPerMtok: 2,
+            outputPerMtok: 8,
+          },
+        };
+      },
+    });
+    await useChatStore.getState().refreshSelection();
+    useChatStore.getState().createConversation();
+
     const view = await renderChat();
     await waitFor(() => {
-      expect(useChatStore.getState().selection).not.toBeNull();
+      expect(useChatStore.getState().selection?.modelId).toBe(firstModel.id);
     });
 
     await fireEvent.press(view.getByTestId('chat-header-model-pill'));
@@ -167,10 +214,40 @@ describe('聊天页快捷切换（T1.7）', () => {
       expect(view.getByTestId('model-menu-sheet')).toBeTruthy();
     });
 
+    // 先选中 high 档位
     await fireEvent.press(view.getByTestId('reasoning-option-high'));
     expect(useChatStore.getState().reasoningEffort).toBe('high');
 
+    // 点击「当前模型 / 切换」就地弹出悬浮圆角菜单，不触发页面跳转
     await fireEvent.press(view.getByTestId('model-menu-open-picker'));
-    expect(routerMock.push).toHaveBeenCalledWith('/model-picker');
+    await waitFor(() => {
+      expect(view.getByTestId('model-switch-popover')).toBeTruthy();
+    });
+    expect(routerMock.push).not.toHaveBeenCalled();
+
+    // 验证当前选中模型状态与两个已启用模型均展示
+    expect(
+      view.getByTestId(`popover-model-item-${firstModel.id}`).props.accessibilityState?.selected,
+    ).toBe(true);
+    expect(view.getByTestId(`popover-model-item-${secondModel.id}`)).toBeTruthy();
+
+    // 切换到不支持 high 的新模型：悬浮菜单收起、仍不跳转、思考档位自动回退为 default
+    await fireEvent.press(view.getByTestId(`popover-model-item-${secondModel.id}`));
+    await waitFor(() => {
+      expect(view.queryByTestId('model-switch-popover')).toBeNull();
+      expect(useChatStore.getState().selection?.modelId).toBe(secondModel.id);
+    });
+    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(useChatStore.getState().reasoningEffort).toBe('default');
+    expect(view.queryByTestId('reasoning-option-high')).toBeNull();
+    expect(view.getByTestId('reasoning-option-low')).toBeTruthy();
+
+    // 底部管理入口点击后关闭面板并跳转 /providers
+    await fireEvent.press(view.getByTestId('model-menu-open-picker'));
+    await waitFor(() => {
+      expect(view.getByTestId('popover-manage-providers')).toBeTruthy();
+    });
+    await fireEvent.press(view.getByTestId('popover-manage-providers'));
+    expect(routerMock.push).toHaveBeenCalledWith('/providers');
   });
 });

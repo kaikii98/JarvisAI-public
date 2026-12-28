@@ -105,26 +105,72 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
   const deleteMessage = useChatStore((state) => state.deleteMessage);
   const createConversation = useChatStore((state) => state.createConversation);
   const selection = useChatStore((state) => state.selection);
+  const setPreferredModel = useChatStore((state) => state.setPreferredModel);
+  const providers = useProviderStore((state) => state.providers);
   const modelsByProvider = useProviderStore((state) => state.modelsByProvider);
-  const activeModelConfig = selection?.modelId
-    ? Object.values(modelsByProvider)
-        .flat()
-        .find((m) => m.id === selection.modelId) ?? null
-    : null;
-  const visibleReasoningOptions = (() => {
-    if (
-      activeModelConfig !== null &&
-      (activeModelConfig.thinkingMode === 'disabled' ||
-        (activeModelConfig.reasoningOptions !== null &&
-          activeModelConfig.reasoningOptions.length > 0))
-    ) {
-      const allowed = mapTiersToChatEfforts(
-        extractModelReasoningTiers(activeModelConfig),
-      );
-      return REASONING_OPTIONS.filter((opt) => allowed.includes(opt.value));
+  const availableModels = useMemo(() => {
+    const items: {
+      model: (typeof modelsByProvider)[string][number];
+      providerName: string;
+      capLabel: string;
+    }[] = [];
+    for (const provider of providers) {
+      if (!provider.enabled) {
+        continue;
+      }
+      const list = modelsByProvider[provider.id] ?? [];
+      for (const model of list) {
+        if (!model.enabled) {
+          continue;
+        }
+        const caps: string[] = [];
+        if (model.supportsImages) {
+          caps.push('识图');
+        }
+        if (
+          model.thinkingMode === 'enabled' ||
+          (model.thinkingMode !== 'disabled' &&
+            model.reasoningOptions !== null &&
+            model.reasoningOptions.length > 0)
+        ) {
+          caps.push('思考');
+        }
+        items.push({
+          model,
+          providerName: provider.name,
+          capLabel: caps.length > 0 ? ` · ${caps.join('/')}` : '',
+        });
+      }
     }
-    return REASONING_OPTIONS;
-  })();
+    return items;
+  }, [providers, modelsByProvider]);
+
+  const activeModelConfig = selection?.modelId
+    ? availableModels.find((item) => item.model.id === selection.modelId)?.model ??
+      Object.values(modelsByProvider)
+        .flat()
+        .find((m) => m.id === selection.modelId) ??
+      null
+    : null;
+
+  const getAllowedEffortsForModel = (
+    model: (typeof modelsByProvider)[string][number] | null,
+  ): ReasoningEffort[] => {
+    if (
+      model !== null &&
+      (model.thinkingMode === 'disabled' ||
+        (model.reasoningOptions !== null &&
+          model.reasoningOptions.length > 0))
+    ) {
+      return mapTiersToChatEfforts(extractModelReasoningTiers(model));
+    }
+    return REASONING_OPTIONS.map((opt) => opt.value);
+  };
+
+  const allowedReasoningEfforts = getAllowedEffortsForModel(activeModelConfig);
+  const visibleReasoningOptions = REASONING_OPTIONS.filter((opt) =>
+    allowedReasoningEfforts.includes(opt.value),
+  );
   const reasoningEffort = useChatStore((state) => state.reasoningEffort);
   const setReasoningEffort = useChatStore((state) => state.setReasoningEffort);
   const pinnedConversationIds = useChatStore(
@@ -206,6 +252,9 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [remotePickerOpen, setRemotePickerOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
+  const popoverScale = useRef(new Animated.Value(0.94)).current;
+  const popoverOpacity = useRef(new Animated.Value(0)).current;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const drawerProgress = useRef(new Animated.Value(0)).current;
@@ -354,12 +403,53 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
     ]).map((result) => result.item);
   }, [conversationQuery, conversations, messagesByConversation]);
 
-  const openModelPicker = () => {
-    if (selection === null) {
-      router.push('/providers');
-      return;
+  const closeModelMenu = () => {
+    setModelPopoverOpen(false);
+    setModelMenuOpen(false);
+  };
+
+  const toggleModelPopover = () => {
+    const nextOpen = !modelPopoverOpen;
+    setModelPopoverOpen(nextOpen);
+    if (nextOpen) {
+      if (reduceMotion) {
+        popoverScale.setValue(1);
+        popoverOpacity.setValue(1);
+      } else {
+        popoverScale.setValue(0.94);
+        popoverOpacity.setValue(0);
+        Animated.parallel([
+          Animated.timing(popoverOpacity, {
+            toValue: 1,
+            duration: 150,
+            useNativeDriver: true,
+          }),
+          Animated.timing(popoverScale, {
+            toValue: 1,
+            duration: 150,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      }
     }
-    router.push('/model-picker');
+  };
+
+  const handleSelectPopoverModel = (
+    target: (typeof availableModels)[number]['model'],
+  ) => {
+    setModelPopoverOpen(false);
+    const nextAllowed = getAllowedEffortsForModel(target);
+    if (nextAllowed.length > 0 && !nextAllowed.includes(reasoningEffort)) {
+      setReasoningEffort(nextAllowed[0]!);
+    } else if (nextAllowed.length === 0 && reasoningEffort !== 'default') {
+      setReasoningEffort('default');
+    }
+    void setPreferredModel(target.id);
+  };
+
+  const openModelPicker = () => {
+    closeModelMenu();
+    router.push('/providers');
   };
 
   const selectConversation = (conversationId: Id) => {
@@ -1097,14 +1187,149 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
 
       <Modal
         animationType="fade"
-        onRequestClose={() => setModelMenuOpen(false)}
+        onRequestClose={() => {
+          if (modelPopoverOpen) {
+            setModelPopoverOpen(false);
+          } else {
+            closeModelMenu();
+          }
+        }}
         transparent
         visible={modelMenuOpen}
       >
         <Pressable
-          onPress={() => setModelMenuOpen(false)}
+          onPress={() => {
+            if (modelPopoverOpen) {
+              setModelPopoverOpen(false);
+            } else {
+              closeModelMenu();
+            }
+          }}
           style={[styles.modelMenuBackdrop, { backgroundColor: theme.colors.overlay }]}
         >
+          {modelPopoverOpen ? (
+            <Animated.View
+              style={[
+                styles.modelPopoverWrap,
+                {
+                  opacity: popoverOpacity,
+                  transform: [{ scale: popoverScale }],
+                },
+              ]}
+            >
+              <Pressable
+                onPress={(e) => e.stopPropagation()}
+                style={[
+                  styles.modelPopoverCard,
+                  theme.cardShadow,
+                  {
+                    backgroundColor: theme.colors.bgElevated,
+                    borderColor: theme.colors.cardBorder,
+                  },
+                ]}
+                testID="model-switch-popover"
+              >
+                <ScrollView
+                  showsVerticalScrollIndicator
+                  style={styles.modelPopoverScroll}
+                >
+                  {availableModels.length === 0 ? (
+                    <View style={styles.modelPopoverEmpty}>
+                      <Text
+                        style={[
+                          styles.modelPopoverEmptyText,
+                          { color: theme.colors.textSecondary },
+                        ]}
+                      >
+                        暂无已启用的模型，请先去配置服务商。
+                      </Text>
+                    </View>
+                  ) : (
+                    availableModels.map(
+                      ({ model, providerName, capLabel }, index) => {
+                        const isSelected = selection?.modelId === model.id;
+                        return (
+                          <Pressable
+                            accessibilityLabel={`${model.displayName}，${providerName}`}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: isSelected }}
+                            key={model.id}
+                            onPress={() => handleSelectPopoverModel(model)}
+                            style={({ pressed }) => [
+                              styles.modelPopoverItem,
+                              isSelected && {
+                                backgroundColor: theme.colors.controlBg,
+                              },
+                              pressed && { opacity: 0.72 },
+                              index < availableModels.length - 1 && {
+                                borderBottomColor: theme.colors.separator,
+                                borderBottomWidth: StyleSheet.hairlineWidth,
+                              },
+                            ]}
+                            testID={`popover-model-item-${model.id}`}
+                          >
+                            <View style={styles.modelPopoverCheckCol}>
+                              {isSelected ? (
+                                <Text
+                                  style={[
+                                    styles.modelPopoverCheck,
+                                    { color: theme.colors.accent },
+                                  ]}
+                                >
+                                  ✓
+                                </Text>
+                              ) : null}
+                            </View>
+                            <View style={styles.modelPopoverTextCol}>
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.modelPopoverTitle,
+                                  { color: theme.colors.text },
+                                ]}
+                              >
+                                {model.displayName}
+                              </Text>
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.modelPopoverSub,
+                                  { color: theme.colors.textSecondary },
+                                ]}
+                              >
+                                {`${providerName}${capLabel}`}
+                              </Text>
+                            </View>
+                          </Pressable>
+                        );
+                      },
+                    )
+                  )}
+                </ScrollView>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={openModelPicker}
+                  style={({ pressed }) => [
+                    styles.modelPopoverFooter,
+                    { borderTopColor: theme.colors.separator },
+                    pressed && { opacity: 0.65 },
+                  ]}
+                  testID="popover-manage-providers"
+                >
+                  <Text
+                    style={[
+                      styles.modelPopoverFooterText,
+                      { color: theme.colors.textSecondary },
+                    ]}
+                  >
+                    管理服务商与模型 ›
+                  </Text>
+                </Pressable>
+              </Pressable>
+            </Animated.View>
+          ) : null}
+
           <FadeSlideIn
             duration={reduceMotion ? 0 : 180}
             offset={reduceMotion ? 0 : 16}
@@ -1134,7 +1359,7 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
                 <Pressable
                   accessibilityLabel="关闭模型设置"
                   accessibilityRole="button"
-                  onPress={() => setModelMenuOpen(false)}
+                  onPress={closeModelMenu}
                   style={styles.modelMenuCloseButton}
                 >
                   <Text style={[styles.modelMenuCloseText, { color: theme.colors.textSecondary }]}>
@@ -1148,15 +1373,15 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
               <ScalePressable
                 accessibilityLabel="去选择或切换模型"
                 accessibilityRole="button"
-                onPress={() => {
-                  setModelMenuOpen(false);
-                  openModelPicker();
-                }}
+                accessibilityState={{ expanded: modelPopoverOpen }}
+                onPress={toggleModelPopover}
                 style={[
                   styles.modelMenuSelectRow,
                   {
                     backgroundColor: theme.colors.controlBg,
-                    borderColor: theme.colors.cardBorder,
+                    borderColor: modelPopoverOpen
+                      ? theme.colors.accent
+                      : theme.colors.cardBorder,
                   },
                 ]}
                 testID="model-menu-open-picker"
@@ -1165,7 +1390,7 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
                   {selection?.modelName ?? '未选择模型（点击配置）'}
                 </Text>
                 <Text style={[styles.modelMenuAction, { color: theme.colors.textSecondary }]}>
-                  切换 ›
+                  {modelPopoverOpen ? '收起 ⌄' : '切换 ›'}
                 </Text>
               </ScalePressable>
 
@@ -1374,6 +1599,68 @@ const styles = StyleSheet.create({
   modelMenuBackdrop: {
     flex: 1,
     justifyContent: 'flex-end',
+  },
+  modelPopoverWrap: {
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
+  modelPopoverCard: {
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+    width: '82%',
+  },
+  modelPopoverScroll: {
+    maxHeight: 340,
+  },
+  modelPopoverItem: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    minHeight: 52,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  modelPopoverCheckCol: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.xs,
+    width: 24,
+  },
+  modelPopoverCheck: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  modelPopoverTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  modelPopoverTitle: {
+    ...typography.subheadline,
+    fontWeight: '600',
+  },
+  modelPopoverSub: {
+    ...typography.caption,
+    marginTop: 2,
+  },
+  modelPopoverEmpty: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xl,
+  },
+  modelPopoverEmptyText: {
+    ...typography.footnote,
+    textAlign: 'center',
+  },
+  modelPopoverFooter: {
+    alignItems: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'center',
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+  },
+  modelPopoverFooterText: {
+    ...typography.footnote,
+    fontWeight: '600',
   },
   modelMenuSheetWrap: {
     paddingHorizontal: spacing.md,
