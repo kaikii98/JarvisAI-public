@@ -264,7 +264,7 @@ export function AboutScreen({ info }: { info?: AppInfo }) {
 
       <GroupedSection
         footer="JME 是权威记忆底座；JAI 负责意图分流、L0–L3 审批与工具编排；所有跨设备文件与流媒体均受白名单与短令牌保护。"
-        title="产品能力（v3.1.0）"
+        title={`产品能力（v${PROJECT_INFO.version}）`}
       >
         <Row title="智能中枢" value="JAI 路由 + L0–L3 审批" />
         <Row title="长期记忆" value="JME 双模引擎 + 双向同步" />
