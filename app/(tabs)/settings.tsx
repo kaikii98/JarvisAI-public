@@ -26,6 +26,7 @@ import { useJkgStore } from '@/stores/jkgStore';
 import { usePersonaStore } from '@/stores/personaStore';
 import { useProviderStore } from '@/stores/providerStore';
 import { useVoiceStore } from '@/stores/voiceStore';
+import { getSecureStorageName } from '@/utils/platformStorageLabel';
 import { useAndroidUpdateStore } from '@/stores/androidUpdateStore';
 import type { SpeechRatePreset } from '@/services/voice/voiceSettings';
 import type { WebSearchMode } from '@/services/jai/types';
@@ -123,7 +124,7 @@ export default function SettingsScreen() {
   const showPrivacy = () => {
     Alert.alert(
       '隐私说明',
-      'JarvisAI 是本地优先助手。数据默认保存在本机；模型请求会把必要上下文发送给所选服务商。API Key 只写入 iOS Keychain。',
+      `JarvisAI 是本地优先助手。数据默认保存在本机；模型请求会把必要上下文发送给所选服务商。API Key 只写入 ${getSecureStorageName()}。`,
     );
   };
 

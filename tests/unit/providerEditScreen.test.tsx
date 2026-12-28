@@ -27,6 +27,7 @@ jest.mock('expo-router', () => {
 });
 
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 
 import { router as mockedRouter } from 'expo-router';
 import { migrate } from '@/services/database/migrate';
@@ -284,5 +285,31 @@ describe('Provider 新建/编辑页', () => {
     expect(
       useProviderStore.getState().keyStatus[created?.id ?? ''],
     ).toEqual({ saved: true, maskedTail: '•••• 2345' });
+  });
+
+  it('选 Anthropic Claude 预设 → 协议自动为 Anthropic', async () => {
+    setRouteParams({ id: 'new', preset: 'anthropic' });
+    const view = await render(
+      <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
+        <ProviderEditScreen />
+      </SafeAreaProvider>,
+    );
+    await waitFor(() => {
+      const btn = view.getByRole('button', { name: 'Anthropic' });
+      expect(btn.props.accessibilityState?.selected).toBe(true);
+    });
+  });
+
+  it('选 Gemini 预设 → 协议自动为 Gemini', async () => {
+    setRouteParams({ id: 'new', preset: 'gemini' });
+    const view = await render(
+      <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
+        <ProviderEditScreen />
+      </SafeAreaProvider>,
+    );
+    await waitFor(() => {
+      const btn = view.getByRole('button', { name: 'Gemini' });
+      expect(btn.props.accessibilityState?.selected).toBe(true);
+    });
   });
 });

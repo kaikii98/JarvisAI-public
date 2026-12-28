@@ -132,7 +132,11 @@ type ProviderState = {
     price: NewPriceInput | null,
   ) => Promise<boolean>;
   deleteModel: (providerId: Id, modelId: Id) => Promise<void>;
-  testConnection: (providerId: Id, modelId: Id) => Promise<void>;
+  testConnection: (
+    providerId: Id,
+    modelId?: Id,
+    options?: { mode?: 'models_first' | 'real_chat' },
+  ) => Promise<void>;
   /** 仅测试使用：清空内存状态（不清数据库），用于重开库后的重新 hydrate。 */
   resetStoreForTest: () => void;
 };
@@ -731,7 +735,7 @@ export const useProviderStore = create<ProviderState>((set, get) => {
       });
     },
 
-    testConnection: async (providerId, modelId) => {
+    testConnection: async (providerId, modelId, options) => {
       const repository = getProviderRepository();
       if (repository === null) {
         set({ error: '本地数据库不可用，无法执行连接测试。' });
@@ -740,10 +744,16 @@ export const useProviderStore = create<ProviderState>((set, get) => {
       const provider = get().providers.find(
         (item) => item.id === providerId,
       );
-      const model = get().modelsByProvider[providerId]?.find(
-        (item) => item.id === modelId,
-      );
-      if (provider === undefined || model === undefined) {
+      const model =
+        modelId !== undefined
+          ? get().modelsByProvider[providerId]?.find((item) => item.id === modelId)
+          : get().modelsByProvider[providerId]?.[0];
+      if (provider === undefined) {
+        set({ error: 'Provider 不存在。' });
+        return;
+      }
+      const mode = options?.mode ?? 'models_first';
+      if (mode === 'real_chat' && model === undefined) {
         set({ error: 'Provider 或模型不存在。' });
         return;
       }
@@ -763,7 +773,8 @@ export const useProviderStore = create<ProviderState>((set, get) => {
       }));
 
       try {
-        const price = await repository.getActivePrice(modelId);
+        const price =
+          model !== undefined ? await repository.getActivePrice(model.id) : null;
         const fxRate = await repository.getUsdCnyRate();
         const keyStore = await getSecureKeyStore();
         const result = await testProviderConnection({
@@ -774,6 +785,7 @@ export const useProviderStore = create<ProviderState>((set, get) => {
           keyStore,
           budget: budgetGuard,
           providerRepo: repository,
+          mode,
         });
         set((state) => ({
           isTesting: { ...state.isTesting, [providerId]: false },

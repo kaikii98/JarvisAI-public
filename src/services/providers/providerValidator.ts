@@ -15,6 +15,60 @@ export interface ValidationIssue {
 
 const URL_PATTERN = /^https?:\/\//i;
 
+export interface NormalizedBaseUrlResult {
+  normalized: string;
+  deduplicated: boolean;
+  preserveExact: boolean;
+}
+
+/**
+ * 规范化 Base URL（参考 Cherry Studio 风格）：
+ * - 去首尾空格与末尾斜杠；
+ * - 末尾带 `#` 时保留原样（去掉 `#` 标记），不自动拼接或裁剪；
+ * - 若误粘贴了 `/v1/chat/completions` 或 `/chat/completions`，自动去重并返回提示标记。
+ */
+export function normalizeProviderBaseUrl(raw: string): NormalizedBaseUrlResult {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return { normalized: '', deduplicated: false, preserveExact: false };
+  }
+  if (trimmed.endsWith('#')) {
+    return {
+      normalized: trimmed.slice(0, -1).trim(),
+      deduplicated: false,
+      preserveExact: true,
+    };
+  }
+  let cleaned = trimmed.replace(/\/+$/, '');
+  let deduplicated = false;
+  if (/\/v1\/chat\/completions$/i.test(cleaned)) {
+    cleaned = cleaned.replace(/\/chat\/completions$/i, '');
+    deduplicated = true;
+  } else if (/\/chat\/completions$/i.test(cleaned)) {
+    cleaned = cleaned.replace(/\/chat\/completions$/i, '');
+    deduplicated = true;
+  }
+  cleaned = cleaned.replace(/\/+$/, '');
+  return { normalized: cleaned, deduplicated, preserveExact: false };
+}
+
+/**
+ * 当用户留空名称时，从 Base URL 域名生成默认服务商名称。
+ */
+export function deriveDefaultProviderName(baseUrl: string): string {
+  const { normalized } = normalizeProviderBaseUrl(baseUrl);
+  if (!normalized) return '';
+  try {
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(normalized)
+      ? normalized
+      : `https://${normalized}`;
+    const host = new URL(withScheme).hostname;
+    return host || '';
+  } catch {
+    return '';
+  }
+}
+
 export function isValidHttpUrl(value: string): { ok: true; url: string } | { ok: false; reason: string } {
   const trimmed = value.trim();
   if (trimmed.length === 0) {

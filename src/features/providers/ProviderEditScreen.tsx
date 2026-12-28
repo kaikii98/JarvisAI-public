@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, StyleSheet, Switch, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams, Stack } from 'expo-router';
 import {
   Banner,
@@ -27,10 +28,22 @@ import {
   getCatalogEntry,
   type PresetModel,
 } from '@/services/providers/providerCatalog';
+import {
+  encodeProviderShareToken,
+  isValidSharePin,
+  type ShareModelSummary,
+} from '@/services/providers/providerShareToken';
+import { getSecureKeyStore } from '@/services/security/apiKeyStore';
 import type { ServiceType } from '@/types/provider';
-import { validateProviderConfig } from '@/services/providers/providerValidator';
+import {
+  deriveDefaultProviderName,
+  normalizeProviderBaseUrl,
+  validateProviderConfig,
+} from '@/services/providers/providerValidator';
 import type { NewModelInput } from '@/types/provider';
 import { useProviderStore } from '@/stores/providerStore';
+import { getSecureStorageFullLabel, getSecureStorageName } from '@/utils/platformStorageLabel';
+import { consumePendingShareImport } from './ProviderCatalogScreen';
 import { FormTextField, SwitchRow } from './components';
 
 /** 表单模型输入：新建时无 id，编辑时带 id。 */
@@ -98,6 +111,7 @@ export function ProviderEditScreen() {
     id?: string;
     preset?: string;
     baseUrl?: string;
+    importToken?: string;
   }>();
   const routeId = typeof params.id === 'string' ? params.id : 'new';
   const isCreate = routeId === 'new';
@@ -156,12 +170,41 @@ export function ProviderEditScreen() {
   const [selectedPresetModelIds, setSelectedPresetModelIds] = useState<
     string[]
   >([]);
+  const [importedModels, setImportedModels] = useState<ShareModelSummary[]>([]);
+  const protocolManuallySelectedRef = useRef(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareIncludeKey, setShareIncludeKey] = useState(false);
+  const [sharePin, setSharePin] = useState('');
+  const [shareTokenOut, setShareTokenOut] = useState('');
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
 
-  // 创建页：按目录预设铺底（名称/地址/路径/计费类型/预设模型）。
+  // 口令导入：从内存一次性读取解析结果（密钥不落 URL 或 SQLite）
+  useEffect(() => {
+    if (!isCreate || params.importToken !== '1') {
+      return;
+    }
+    const imported = consumePendingShareImport();
+    if (imported === null) {
+      return;
+    }
+    setName(imported.name);
+    setApiProtocol(imported.apiType);
+    setServiceType(imported.serviceType);
+    setPresetKey(imported.presetKey);
+    setBaseUrl(imported.baseUrl);
+    setChatPath(imported.chatCompletionsPath);
+    setModelsPath(imported.modelsPath);
+    setImportedModels(imported.models);
+    if (imported.apiKey !== null && imported.apiKey.length > 0) {
+      setApiKeyInput(imported.apiKey);
+    }
+  }, [isCreate, params.importToken]);
+
+  // 创建页：按目录预设铺底（名称/协议/地址/路径/计费类型/预设模型）。
   useEffect(() => {
     if (!isCreate || catalogEntry === null) {
       return;
@@ -170,7 +213,16 @@ export function ProviderEditScreen() {
       typeof params.baseUrl === 'string' && params.baseUrl.length > 0
         ? params.baseUrl
         : null;
+    const resolvedProtocol: ApiProtocol =
+      catalogEntry.apiType ??
+      (catalogEntry.key === 'anthropic'
+        ? 'anthropic'
+        : catalogEntry.key === 'gemini'
+          ? 'gemini'
+          : 'openai');
     setName(catalogEntry.displayName);
+    setApiProtocol(resolvedProtocol);
+    protocolManuallySelectedRef.current = false;
     setVendorPreset(catalogEntry.vendorPreset);
     setBaseUrl(paramBaseUrl ?? catalogEntry.baseUrl ?? 'https://');
     setChatPath(catalogEntry.chatCompletionsPath);
@@ -210,6 +262,7 @@ export function ProviderEditScreen() {
   }, [isCreate, provider]);
 
   const handleSelectProtocol = (protocol: ApiProtocol) => {
+    protocolManuallySelectedRef.current = true;
     setApiProtocol(protocol);
     if (protocol === 'anthropic') {
       setVendorPreset('custom');
@@ -222,6 +275,20 @@ export function ProviderEditScreen() {
       setChatPath('/chat/completions');
     }
   };
+
+  const handleBaseUrlChange = (nextUrl: string) => {
+    setBaseUrl(nextUrl);
+    if (!protocolManuallySelectedRef.current) {
+      const lower = nextUrl.toLowerCase();
+      if (lower.includes('anthropic.com')) {
+        setApiProtocol('anthropic');
+      } else if (lower.includes('generativelanguage.googleapis.com')) {
+        setApiProtocol('gemini');
+      }
+    }
+  };
+
+  const urlNorm = useMemo(() => normalizeProviderBaseUrl(baseUrl), [baseUrl]);
 
   const openModelForm = (modelId: Id | null) => {
     if (modelId === null) {
@@ -318,10 +385,14 @@ export function ProviderEditScreen() {
   };
 
   const persistProvider = async (): Promise<boolean> => {
-    // 配置校验（HTTPS 默认强制，HTTP 需允许开关）。
+    const normalizedUrl = normalizeProviderBaseUrl(baseUrl).normalized;
+    const effectiveName =
+      isCreate && name.trim().length === 0
+        ? deriveDefaultProviderName(normalizedUrl)
+        : name.trim();
     const draft = {
-      name,
-      baseUrl: baseUrl.trim(),
+      name: effectiveName,
+      baseUrl: normalizedUrl,
       chatCompletionsPath: chatPath.trim() || '/chat/completions',
       allowInsecureHttp,
     };
@@ -337,7 +408,7 @@ export function ProviderEditScreen() {
     if (isCreate) {
       const createdId = await createProviderAction(
         {
-          name: draft.name.trim(),
+          name: draft.name,
           vendorPreset,
           baseUrl: draft.baseUrl,
           chatCompletionsPath: draft.chatCompletionsPath,
@@ -347,7 +418,7 @@ export function ProviderEditScreen() {
           serviceType,
           presetKey,
         },
-        editingApiKey ? null : apiKeyInput.length > 0 ? apiKeyInput : null,
+        apiKeyInput.trim().length > 0 ? apiKeyInput.trim() : null,
       );
       if (createdId === null) {
         return false;
@@ -363,15 +434,37 @@ export function ProviderEditScreen() {
           presetKey,
           selectedPresetModelIds,
         );
+      } else if (importedModels.length > 0) {
+        for (const item of importedModels) {
+          await saveModelAction(
+            {
+              providerId: createdId,
+              apiModelId: item.apiModelId,
+              displayName: item.displayName,
+              roleTag: null,
+              enabled: true,
+              contextWindowTokens: item.contextWindowTokens,
+              maxOutputTokens: item.maxOutputTokens,
+              maxTokensField: 'max_tokens',
+              thinkingMode: 'omit',
+              supportsTemperature: true,
+              firstReplyDelayMs: 60000,
+              idleTimeoutMs: 45000,
+            },
+            null,
+          );
+        }
       }
       router.replace(`/providers/${createdId}`);
       return true;
     }
 
+    const nextKey =
+      apiKeyInput.trim().length === 0 ? null : apiKeyInput.trim();
     const updateOk = await updateProviderAction(
       {
         id: routeId,
-        name: draft.name.trim(),
+        name: draft.name,
         vendorPreset,
         baseUrl: draft.baseUrl,
         chatCompletionsPath: draft.chatCompletionsPath,
@@ -380,9 +473,7 @@ export function ProviderEditScreen() {
         allowInsecureHttp,
         serviceType,
       },
-      editingApiKey || apiKeyInput.trim().length === 0
-        ? null
-        : apiKeyInput.trim(),
+      nextKey,
     );
     return updateOk;
   };
@@ -424,19 +515,66 @@ export function ProviderEditScreen() {
     }
   };
 
-  const runConnectionTest = async () => {
+  const runConnectionTest = async (mode: 'models_first' | 'real_chat' = 'models_first') => {
     setFormError(null);
-    const targetModel = models.find((item) => pricesByModel[item.id] !== null) ?? models[0];
-    if (targetModel === undefined) {
-      setFormError('请先添加一个模型，再执行连接测试。');
-      return;
-    }
     if (isCreate) {
       setFormError('请先保存配置，再执行连接测试。');
       return;
     }
+    const targetModel = models.find((item) => pricesByModel[item.id] !== null) ?? models[0];
+    if (mode === 'real_chat' && targetModel === undefined) {
+      setFormError('请先添加一个模型，再执行真实对话探测。');
+      return;
+    }
     await persistProvider();
-    await testConnectionAction(routeId, targetModel.id);
+    await testConnectionAction(routeId, targetModel?.id, { mode });
+  };
+
+  const handleGenerateShareToken = async () => {
+    if (provider === undefined) return;
+    setShareNotice(null);
+    try {
+      let apiKey: string | null = null;
+      if (shareIncludeKey) {
+        if (!isValidSharePin(sharePin)) {
+          setShareNotice('包含 API Key 时，必须设置 4–6 位数字提取码（PIN）。');
+          return;
+        }
+        const keyStore = await getSecureKeyStore();
+        apiKey = await keyStore.readApiKey(provider.id);
+        if (!apiKey || apiKey.trim().length === 0) {
+          setShareNotice('当前尚未保存 API Key，无法导出含密钥的口令。');
+          return;
+        }
+      }
+      const token = encodeProviderShareToken({
+        name: name.trim() || provider.name,
+        apiType: apiProtocol,
+        serviceType,
+        presetKey,
+        baseUrl: normalizeProviderBaseUrl(baseUrl).normalized || provider.baseUrl,
+        chatCompletionsPath: chatPath.trim() || provider.chatCompletionsPath,
+        modelsPath: modelsPath.trim() || provider.modelsPath,
+        models: models.map((m) => ({
+          apiModelId: m.apiModelId,
+          displayName: m.displayName,
+          contextWindowTokens: m.contextWindowTokens,
+          maxOutputTokens: m.maxOutputTokens,
+        })),
+        includeApiKey: shareIncludeKey,
+        apiKey,
+        pin: sharePin,
+      });
+      setShareTokenOut(token);
+      await Clipboard.setStringAsync(token).catch(() => {});
+      setShareNotice(
+        shareIncludeKey
+          ? '已生成并复制加密分享口令（请仅私发并单独告知 PIN）。'
+          : '已生成并复制分享口令（不含 API Key）。',
+      );
+    } catch (err) {
+      setShareNotice(err instanceof Error ? err.message : '生成分享口令失败');
+    }
   };
 
   const confirmDelete = () => {
@@ -445,7 +583,7 @@ export function ProviderEditScreen() {
     }
     Alert.alert(
       '删除服务商',
-      `删除 ${name}？模型、价格配置一并删除；对应 API Key 将同步从 Keychain 清除。`,
+      `删除 ${name}？模型、价格配置一并删除；对应 API Key 将同步从 ${getSecureStorageName()} 清除。`,
       [
         { text: '取消', style: 'cancel' },
         {
@@ -465,7 +603,7 @@ export function ProviderEditScreen() {
     if (isTesting) {
       return (
         <Banner
-          message="正在发起一次极短真实请求（已先做预算预留）…"
+          message="正在探测连接（优先请求模型列表，零 Token 消耗）…"
           title="连接测试中"
           variant="info"
         />
@@ -475,8 +613,10 @@ export function ProviderEditScreen() {
       return null;
     }
     if (lastTest.state === 'success') {
-      const usageText =
-        lastTest.usage === null
+      const isZeroToken = lastTest.costMicroCny === 0 && lastTest.usage === null;
+      const usageText = isZeroToken
+        ? '模型列表探测通过（零 Token 消耗）。'
+        : lastTest.usage === null
           ? '供应商未返回 usage，成本按估算入账（estimated）。'
           : `输入 ${lastTest.usage.inputTokens} / 输出 ${lastTest.usage.outputTokens}${
               lastTest.usage.cachedInputTokens > 0
@@ -485,9 +625,13 @@ export function ProviderEditScreen() {
             } tokens（官方 usage）。`;
       return (
         <Banner
-          message={`连接成功，延迟 ${lastTest.latencyMs}ms，成本 ${formatMicroCny(
-            lastTest.costMicroCny,
-          )}。${usageText} 计入开发预算。`}
+          message={
+            isZeroToken
+              ? `连接成功，延迟 ${lastTest.latencyMs}ms。${usageText}`
+              : `连接成功，延迟 ${lastTest.latencyMs}ms，成本 ${formatMicroCny(
+                  lastTest.costMicroCny,
+                )}。${usageText} 计入开发预算。`
+          }
           title="连接成功"
           variant="success"
         />
@@ -499,7 +643,7 @@ export function ProviderEditScreen() {
           lastTest.providerCode !== null ? `（厂商代码：${lastTest.providerCode}）` : ''
         }${
           lastTest.httpStatus !== null ? `（HTTP ${lastTest.httpStatus}）` : ''
-        } 失败请求已按估算结算，同样占用预算。`}
+        }`}
         title="连接失败"
         variant="danger"
       />
@@ -526,7 +670,7 @@ export function ProviderEditScreen() {
           <FormTextField
             label="名称"
             onChangeText={setName}
-            placeholder="必填，如 OpenAI / DeepSeek / 本地代理"
+            placeholder="选填，留空将按 Base URL 域名自动生成"
             value={name}
           />
           <View style={styles.segmentWrap}>
@@ -540,8 +684,15 @@ export function ProviderEditScreen() {
             />
           </View>
           <FormTextField
+            hint={
+              urlNorm.deduplicated
+                ? '已自动去除多余的 /chat/completions 后缀，保存时避免路径重复。'
+                : urlNorm.preserveExact
+                  ? '检测到末尾 #，保存时将保留原地址不自动拼接。'
+                  : undefined
+            }
             label="Base URL"
-            onChangeText={setBaseUrl}
+            onChangeText={handleBaseUrlChange}
             placeholder="必填，https://api.example.com/v1"
             value={baseUrl}
           />
@@ -581,8 +732,8 @@ export function ProviderEditScreen() {
         <GroupedSection
           footer={
             provider === undefined
-              ? '密钥在保存配置时写入 iOS Keychain（SecureStore），SQLite 只保存引用。'
-              : `密钥保存在 SecureStore。${keyStatus?.saved === true ? `当前：${keyStatus.maskedTail ?? '已保存'}` : '当前尚未保存密钥。'}`
+              ? `密钥在保存配置时写入 ${getSecureStorageFullLabel()}，SQLite 只保存引用。`
+              : `密钥保存在 ${getSecureStorageFullLabel()}。${keyStatus?.saved === true ? `当前：${keyStatus.maskedTail ?? '已保存'}` : '当前尚未保存密钥。'}`
           }
           title="API Key"
         >
@@ -597,11 +748,19 @@ export function ProviderEditScreen() {
           ) : (
             <>
               <FormTextField
-                hint="保存后只显示脱敏尾部。不会写入 SQLite、状态或日志。"
+                hint={
+                  keyStatus?.saved === true
+                    ? '留空表示沿用原密钥，不会清空已保存的 API Key。'
+                    : '保存后只显示脱敏尾部。不会写入 SQLite、状态或日志。'
+                }
                 keyboardType="default"
                 label="API Key"
                 onChangeText={setApiKeyInput}
-                placeholder="粘贴厂商控制台生成的密钥"
+                placeholder={
+                  keyStatus?.saved === true
+                    ? '留空沿用原密钥，或粘贴新密钥覆盖'
+                    : '粘贴厂商控制台生成的密钥'
+                }
                 secure
                 value={apiKeyInput}
               />
@@ -793,7 +952,7 @@ export function ProviderEditScreen() {
         <GroupedSection
           footer={
             isCreate
-              ? '保存配置后可执行连接测试；测试使用真实官方 API 并计入开发预算。'
+              ? '保存配置后可执行连接测试；优先请求模型列表（零 Token 消耗）。'
               : `连接状态：${provider?.health.status ?? 'unknown'}${
                   provider?.health.checkedAt !== null && provider?.health.checkedAt !== undefined
                     ? ` · 最近测试 ${new Date(provider.health.checkedAt).toLocaleString()}`
@@ -810,13 +969,92 @@ export function ProviderEditScreen() {
             <Button
               disabled={isTesting || isSaving}
               onPress={() => {
-                void runConnectionTest();
+                void runConnectionTest('models_first');
               }}
-              title={isTesting ? '测试中…' : '测试连接（消耗真实预算）'}
+              title={isTesting ? '测试中…' : '测试连接（零 Token 优先）'}
               variant="secondary"
             />
+            {!isCreate && models.length > 0 ? (
+              <Button
+                disabled={isTesting || isSaving}
+                onPress={() => {
+                  void runConnectionTest('real_chat');
+                }}
+                title="真实对话探测"
+                variant="secondary"
+              />
+            ) : null}
           </View>
         </GroupedSection>
+
+        {!isCreate && provider !== undefined ? (
+          <GroupedSection
+            footer="默认不包含 API Key；若包含 Key，必须设置 4–6 位数字提取码（PIN）加密。"
+            title="分享口令"
+          >
+            <Row
+              onPress={() => setShareOpen((current) => !current)}
+              title="分享此服务商配置口令"
+              value={shareOpen ? '收起' : '展开'}
+            />
+            {shareOpen ? (
+              <View style={styles.shareBox}>
+                <SwitchRow
+                  hint="默认关闭，仅导出服务商名称、协议、地址与模型列表。"
+                  label="包含 API Key（仅私发）"
+                  onValueChange={(next) => {
+                    setShareIncludeKey(next);
+                    setShareTokenOut('');
+                    setShareNotice(null);
+                  }}
+                  value={shareIncludeKey}
+                />
+                {shareIncludeKey ? (
+                  <>
+                    <Banner
+                      message="安全提醒：包含 API Key 的口令请勿发至公开群聊或截图外传，务必设置 4–6 位提取码加密。"
+                      title="密钥外传风险"
+                      variant="warning"
+                    />
+                    <FormTextField
+                      keyboardType="number-pad"
+                      label="提取码 PIN（4–6 位数字）"
+                      onChangeText={setSharePin}
+                      placeholder="例如 8821"
+                      value={sharePin}
+                    />
+                  </>
+                ) : null}
+                {shareNotice !== null ? (
+                  <Banner message={shareNotice} title="分享提示" variant="info" />
+                ) : null}
+                {shareTokenOut.length > 0 ? (
+                  <TextInput
+                    editable={false}
+                    multiline
+                    selectTextOnFocus
+                    style={[
+                      styles.shareOutInput,
+                      {
+                        backgroundColor: theme.colors.controlBg,
+                        borderColor: theme.colors.separator,
+                        color: theme.colors.text,
+                      },
+                    ]}
+                    value={shareTokenOut}
+                  />
+                ) : null}
+                <Button
+                  onPress={() => {
+                    void handleGenerateShareToken();
+                  }}
+                  title="生成并复制口令"
+                  variant="secondary"
+                />
+              </View>
+            ) : null}
+          </GroupedSection>
+        ) : null}
 
         <GroupedSection title="维护">
           {!isCreate && provider !== undefined ? (
@@ -877,5 +1115,19 @@ const styles = StyleSheet.create({
   saveButton: {
     marginHorizontal: spacing.lg,
     marginVertical: spacing.xs,
+  },
+  shareBox: {
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  shareOutInput: {
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    fontFamily: 'monospace',
+    fontSize: 11,
+    minHeight: 64,
+    padding: spacing.sm,
+    textAlignVertical: 'top',
   },
 });

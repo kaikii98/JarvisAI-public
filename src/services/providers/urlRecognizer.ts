@@ -58,11 +58,17 @@ const OFFICIAL_HOST_RULES: readonly HostRule[] = [
     hostPattern: /^ark\.[a-z0-9-]+\.volces\.com$/i,
     brand: 'volces',
   },
+  {
+    presetKey: 'opencode_console',
+    hostPattern: /^opencode\.ai$/i,
+    brand: 'opencode',
+  },
 ];
 
 /** 品牌关键词 → 预设（用于“可能识别”，不承诺是官方）。 */
 const BRAND_KEYWORDS: readonly { pattern: RegExp; presetKey: string }[] = [
   { pattern: /openai/i, presetKey: 'openai' },
+  { pattern: /opencode/i, presetKey: 'opencode_console' },
   { pattern: /deepseek/i, presetKey: 'deepseek' },
   { pattern: /(bigmodel|zhipu|glm)/i, presetKey: 'glm' },
   { pattern: /(moonshot|kimi)/i, presetKey: 'kimi' },

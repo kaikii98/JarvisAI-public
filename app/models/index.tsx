@@ -2,6 +2,7 @@ import { Stack, router } from 'expo-router';
 import { Banner, GroupedSection, Row, Screen } from '@/components/ui';
 import { VENDOR_PRESET_LABELS } from '@/services/providers/presets';
 import { useProviderStore } from '@/stores/providerStore';
+import { getSecureStorageFullLabel } from '@/utils/platformStorageLabel';
 
 export default function ModelsScreen() {
   return (
@@ -30,7 +31,7 @@ function ModelOverview() {
   return (
     <>
       <Banner
-        message="API Key 保存在 iOS Keychain（SecureStore）；真实请求受开发预算约束。"
+        message={`API Key 保存在 ${getSecureStorageFullLabel()}；真实请求受开发预算约束。`}
         title="真实模型已接入"
         variant="info"
       />

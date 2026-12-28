@@ -52,14 +52,13 @@ describe('添加服务商（预设优先）', () => {
   it('展示订阅 / 按量 / 自定义分组与候选服务商', async () => {
     const view = await renderScreen();
     expect(view.getByText('订阅服务（1）')).toBeTruthy();
-    expect(view.getByText('按量付费（10）')).toBeTruthy();
+    expect(view.getByText('按量付费（12）')).toBeTruthy();
     expect(view.getByText('自定义（1）')).toBeTruthy();
     expect(view.getByText('OpenCode Go')).toBeTruthy();
     expect(view.getByText('DeepSeek 官方')).toBeTruthy();
     expect(view.getByText('Kimi（Moonshot）')).toBeTruthy();
     expect(view.getByText('自定义 OpenAI-compatible')).toBeTruthy();
-    // 未验证服务商标注需要手动填写
-    expect(view.getAllByText(/需手动填写地址与模型/).length).toBeGreaterThan(0);
+    expect(view.getAllByText(/已预填端点|手动填写地址/).length).toBeGreaterThan(0);
   });
 
   it('点击预设进入创建表单并带上 preset 参数', async () => {
@@ -96,7 +95,7 @@ describe('添加服务商（预设优先）', () => {
     }
     // 清空搜索后恢复完整目录。
     await fireEvent.changeText(view.getByLabelText('厂商名称'), '');
-    expect(view.getByText('按量付费（10）')).toBeTruthy();
+    expect(view.getByText('按量付费（12）')).toBeTruthy();
   });
 
   it('本机地址 → 未识别并落到自定义预设', async () => {

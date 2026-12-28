@@ -16,6 +16,7 @@ import { formatMicroCny } from '@/services/budget/budgetGuard';
 import { serviceTypeLabel } from '@/services/providers/providerCatalog';
 import { syncModelsWithDesktop } from '@/services/providers/modelSyncService';
 import { useProviderStore } from '@/stores/providerStore';
+import { getSecureStorageFullLabel } from '@/utils/platformStorageLabel';
 
 function budgetTone(level: string): 'info' | 'warning' | 'danger' {
   if (level === 'exhausted' || level === 'warn90') {
@@ -129,12 +130,12 @@ export function ProviderListScreen() {
 
         {providers.length === 0 && isLoaded ? (
           <GroupedSection
-            footer="点击服务商进入编辑页；API Key 保存在 iOS Keychain（SecureStore），本页不显示也不导出完整密钥。"
+            footer={`点击服务商进入编辑页；API Key 保存在 ${getSecureStorageFullLabel()}，本页不显示也不导出完整密钥。`}
             title="服务商"
           >
             <View style={styles.empty}>
               <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>
-                还没有配置任何服务商。点击下方“添加服务商”，手动添加自定义 Provider。
+                还没有配置任何服务商。点击下方“添加服务商”，快速选择预设或口令导入。
               </Text>
             </View>
             <Row
@@ -212,7 +213,7 @@ export function ProviderListScreen() {
         )}
 
         <GroupedSection
-          footer="连接测试每次只发起一个极短真实请求（最大输出 512 token），先预留预算，不自动重试。"
+          footer="优先请求模型列表接口（零 Token 消耗）；仅在不支持或主动选择「真实对话探测」时才发起极短请求并计入预算。"
           title="连接测试"
         >
           <View style={styles.testHint}>
@@ -220,19 +221,22 @@ export function ProviderListScreen() {
               maxFontSizeMultiplier={1.6}
               style={[styles.testHintText, { color: theme.colors.textSecondary }]}
             >
-              连接测试会调用厂商官方 API 并计入开发预算；供应商未返回 usage
-              时按估算入账并单独标记，不会伪装成官方数据。
+              API Key 加密保存在 {getSecureStorageFullLabel()}；点击服务商可分享或导入配置口令。
             </Text>
           </View>
         </GroupedSection>
 
         <View style={styles.addButton}>
-          <Button
-            onPress={() => router.push('/providers/new')}
-            title="添加服务商"
-            variant="secondary"
-          />
-          <View style={{ height: spacing.sm }} />
+          {providers.length > 0 ? (
+            <>
+              <Button
+                onPress={() => router.push('/providers/new')}
+                title="添加服务商"
+                variant="secondary"
+              />
+              <View style={{ height: spacing.sm }} />
+            </>
+          ) : null}
           <Button
             disabled={syncingDesktop}
             onPress={() => void handleSyncWithDesktop()}

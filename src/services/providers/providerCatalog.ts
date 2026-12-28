@@ -55,6 +55,8 @@ export interface PresetModel {
   lastVerifiedAt: string | null;
 }
 
+export type CatalogApiType = 'openai' | 'anthropic' | 'gemini';
+
 export interface ProviderCatalogEntry {
   key: string;
   displayName: string;
@@ -63,7 +65,9 @@ export interface ProviderCatalogEntry {
   aliases: readonly string[];
   serviceType: ServiceType;
   vendorPreset: VendorPreset;
-  /** null = 不预填，必须由用户填写（如 OpenCode Go / 方舟接入点）。 */
+  /** 预设默认 API 协议，新建时自动同步协议分段。 */
+  apiType?: CatalogApiType;
+  /** null = 不预填，必须由用户填写（如 Command Code / 方舟接入点）。 */
   baseUrl: string | null;
   chatCompletionsPath: string;
   /** null = 不提供（或未确认）模型列表接口。 */
@@ -132,13 +136,48 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     vendorLabel: '订阅服务',
     serviceType: 'subscription',
     vendorPreset: 'custom',
+    apiType: 'openai',
+    baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+    chatCompletionsPath: '/chat/completions',
+    modelsPath: '/models',
+    headerMode: 'bearer',
+    verification: 'official_compatible',
+    docUrl: 'https://opencode.ai/docs/go/',
+    note: 'OpenCode Go 订阅服务（OpenAI 兼容），请求自动按会话透传 x-opencode-session。',
+    models: [],
+  },
+  {
+    key: 'opencode_console',
+    aliases: ['opencode', 'opencode console', 'zen', 'opencode zen', '按量'],
+    displayName: 'OpenCode Console',
+    vendorLabel: 'OpenCode',
+    serviceType: 'pay_as_you_go',
+    vendorPreset: 'custom',
+    apiType: 'openai',
+    baseUrl: 'https://opencode.ai/inference/openai/v1',
+    chatCompletionsPath: '/chat/completions',
+    modelsPath: '/models',
+    headerMode: 'bearer',
+    verification: 'official_compatible',
+    docUrl: 'https://opencode.ai/docs/zen/',
+    note: 'OpenCode Console（原 Zen 按量目录）；Anthropic 端点为 https://opencode.ai/inference/anthropic。',
+    models: [],
+  },
+  {
+    key: 'command_code',
+    aliases: ['command code', 'command', 'commandcode'],
+    displayName: 'Command Code',
+    vendorLabel: 'Command Code',
+    serviceType: 'pay_as_you_go',
+    vendorPreset: 'custom',
+    apiType: 'openai',
     baseUrl: null,
     chatCompletionsPath: '/chat/completions',
-    modelsPath: null,
+    modelsPath: '/models',
     headerMode: 'bearer',
     verification: 'unverified',
     docUrl: '',
-    note: '订阅型服务，API 地址与模型以你的订阅控制台为准；本机未验证，不预填端点与模型。',
+    note: 'OpenAI 兼容接口，请填写控制台提供的 Base URL 与 API Key。',
     models: [],
   },
   {
@@ -363,6 +402,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     vendorLabel: 'Google',
     serviceType: 'pay_as_you_go',
     vendorPreset: 'custom',
+    apiType: 'gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     chatCompletionsPath: '/chat/completions',
     modelsPath: '/models',
@@ -397,6 +437,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     vendorLabel: 'Anthropic',
     serviceType: 'pay_as_you_go',
     vendorPreset: 'custom',
+    apiType: 'anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
     chatCompletionsPath: '/chat/completions',
     modelsPath: '/models',

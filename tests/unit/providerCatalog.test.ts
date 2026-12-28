@@ -15,6 +15,8 @@ describe('Provider 预设目录', () => {
       'opencode_go',
     ]);
     expect(groups.payAsYouGo.map((entry) => entry.key)).toEqual([
+      'opencode_console',
+      'command_code',
       'openai',
       'deepseek',
       'glm',
@@ -34,11 +36,18 @@ describe('Provider 预设目录', () => {
     expect(serviceTypeLabel('custom')).toBe('自定义');
   });
 
-  it('未验证服务商不预填端点与模型（诚实性约束）', () => {
+  it('OpenCode Go 预填官方地址，Command Code 与火山方舟留空不猜测', () => {
     const opencode = CATALOG_BY_KEY['opencode_go']!;
-    expect(opencode.verification).toBe('unverified');
-    expect(opencode.baseUrl).toBeNull();
-    expect(opencode.models).toHaveLength(0);
+    expect(opencode.verification).toBe('official_compatible');
+    expect(opencode.baseUrl).toBe('https://opencode.ai/inference/go/openai/v1');
+    expect(opencode.modelsPath).toBe('/models');
+
+    const opencodeConsole = CATALOG_BY_KEY['opencode_console']!;
+    expect(opencodeConsole.baseUrl).toBe('https://opencode.ai/inference/openai/v1');
+
+    const commandCode = CATALOG_BY_KEY['command_code']!;
+    expect(commandCode.verification).toBe('unverified');
+    expect(commandCode.baseUrl).toBeNull();
 
     const volcengine = CATALOG_BY_KEY['volcengine']!;
     // 方舟模型 ID 依赖用户控制台的推理接入点，不预填。

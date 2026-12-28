@@ -11,6 +11,7 @@ import {
   ProviderRequestError,
   type AdapterCallOptions,
 } from './openAICompatibleAdapter';
+import { fetchProviderModels } from './providerModelFetcher';
 import {
   preflightConnection,
   validateProviderConfig,
@@ -68,13 +69,15 @@ export type ConnectionTestResult =
 
 export interface ConnectionTestDeps {
   provider: ProviderConfig;
-  model: ModelConfig;
-  price: PriceEntry | null;
+  model?: ModelConfig;
+  price?: PriceEntry | null;
   fxRate: FxRate | null;
   keyStore: SecureKeyStore;
   budget: BudgetGuard;
   providerRepo: Pick<ProviderRepository, 'recordProviderHealth'>;
   adapter?: Pick<OpenAICompatibleAdapter, 'chatCompletion'>;
+  fetchModelsImpl?: typeof fetchProviderModels;
+  mode?: 'models_first' | 'real_chat';
   now?: () => number;
 }
 
@@ -97,6 +100,8 @@ export async function testProviderConnection(
 ): Promise<ConnectionTestResult> {
   const { provider, model, price, keyStore, budget, providerRepo } = deps;
   const adapter = deps.adapter ?? new OpenAICompatibleAdapter();
+  const mode = deps.mode ?? 'real_chat';
+  const nowFn = deps.now ?? Date.now;
 
   // 1. 配置完整性
   const issues = validateProviderConfig(provider);
@@ -120,6 +125,70 @@ export async function testProviderConnection(
     );
   }
 
+  // 零 Token 测连优先：先请求模型列表接口（不消耗预算）
+  if (mode === 'models_first' && provider.modelsPath.trim().length > 0) {
+    let bearerKey: string | null = null;
+    try {
+      bearerKey = await keyStore.readApiKey(provider.id);
+    } catch {
+      bearerKey = null;
+    }
+    const modelsFetcher = deps.fetchModelsImpl ?? fetchProviderModels;
+    const fetchRes = await modelsFetcher(provider, bearerKey);
+    if (fetchRes.ok) {
+      await providerRepo
+        .recordProviderHealth(provider.id, {
+          status: 'ok',
+          checkedAt: nowFn(),
+          latencyMs: fetchRes.latencyMs,
+          errorCode: null,
+        })
+        .catch(() => {});
+      return {
+        ok: true,
+        latencyMs: fetchRes.latencyMs,
+        content: `模型列表探测通过（共 ${fetchRes.modelIds.length} 个模型，零 Token 消耗）`,
+        usage: null,
+        usageSource: 'provider',
+        costMicroCny: 0,
+        providerRequestId: null,
+      };
+    }
+    if (fetchRes.phase === 'http' && (fetchRes.httpStatus === 401 || fetchRes.httpStatus === 403)) {
+      await providerRepo
+        .recordProviderHealth(provider.id, {
+          status: 'failed',
+          checkedAt: nowFn(),
+          latencyMs: null,
+          errorCode: `HTTP_${fetchRes.httpStatus}`,
+        })
+        .catch(() => {});
+      return {
+        ok: false,
+        field: 'apiKey',
+        phase: 'http',
+        httpStatus: fetchRes.httpStatus,
+        providerCode: fetchRes.providerCode,
+        message: fetchRes.message,
+      };
+    }
+    // 若模型列表不支持或失败且没有可测模型/价格，则直接返回模型列表探测结果
+    if (model === undefined || price === null || price === undefined) {
+      return {
+        ok: false,
+        field: null,
+        phase: fetchRes.phase === 'http' ? 'http' : 'network',
+        httpStatus: fetchRes.httpStatus,
+        providerCode: fetchRes.providerCode,
+        message: fetchRes.message,
+      };
+    }
+  }
+
+  if (model === undefined) {
+    return preflightResult('model', '请先添加一个模型，再发起真实对话探测。');
+  }
+
   // 3-5. HTTPS / 模型 / 价格
   const preflight = preflightConnection({
     hasName: true,
@@ -129,7 +198,7 @@ export async function testProviderConnection(
     hasKeySaved: hasKey,
     baseUrlIsHttps: provider.baseUrl.startsWith('https://'),
     allowInsecureHttp: provider.allowInsecureHttp,
-    hasPrice: price !== null,
+    hasPrice: price !== null && price !== undefined,
   });
   if (!preflight.ok) {
     return preflightResult(preflight.field, preflight.message);
