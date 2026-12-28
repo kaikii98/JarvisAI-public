@@ -66,6 +66,11 @@ import type { ChatMessage, ReasoningEffort } from '@/types/chat';
 import { copyToClipboard } from '@/utils/clipboard';
 import type { Id } from '@/types/jarvis-contracts';
 import { fuzzySearch } from '@/utils/fuzzySearch';
+import { useProviderStore } from '@/stores/providerStore';
+import {
+  extractModelReasoningTiers,
+  mapTiersToChatEfforts,
+} from '@/features/providers/ModelTuneSheet';
 
 const EMPTY_MESSAGES: readonly ChatMessage[] = [];
 
@@ -100,6 +105,26 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
   const deleteMessage = useChatStore((state) => state.deleteMessage);
   const createConversation = useChatStore((state) => state.createConversation);
   const selection = useChatStore((state) => state.selection);
+  const modelsByProvider = useProviderStore((state) => state.modelsByProvider);
+  const activeModelConfig = selection?.modelId
+    ? Object.values(modelsByProvider)
+        .flat()
+        .find((m) => m.id === selection.modelId) ?? null
+    : null;
+  const visibleReasoningOptions = (() => {
+    if (
+      activeModelConfig !== null &&
+      (activeModelConfig.thinkingMode === 'disabled' ||
+        (activeModelConfig.reasoningOptions !== null &&
+          activeModelConfig.reasoningOptions.length > 0))
+    ) {
+      const allowed = mapTiersToChatEfforts(
+        extractModelReasoningTiers(activeModelConfig),
+      );
+      return REASONING_OPTIONS.filter((opt) => allowed.includes(opt.value));
+    }
+    return REASONING_OPTIONS;
+  })();
   const reasoningEffort = useChatStore((state) => state.reasoningEffort);
   const setReasoningEffort = useChatStore((state) => state.setReasoningEffort);
   const pinnedConversationIds = useChatStore(
@@ -1144,6 +1169,8 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
                 </Text>
               </ScalePressable>
 
+              {visibleReasoningOptions.length > 0 ? (
+                <>
               <Text
                 style={[
                   styles.modelMenuSectionLabel,
@@ -1153,7 +1180,7 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
                 思考档位
               </Text>
               <View style={styles.effortRow}>
-                {REASONING_OPTIONS.map((option) => {
+                {visibleReasoningOptions.map((option) => {
                   const active = reasoningEffort === option.value;
                   return (
                     <ScalePressable
@@ -1190,6 +1217,8 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
                   );
                 })}
               </View>
+                </>
+              ) : null}
             </Pressable>
           </FadeSlideIn>
         </Pressable>

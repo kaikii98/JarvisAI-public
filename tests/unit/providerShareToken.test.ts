@@ -2,8 +2,11 @@ import { describe, expect, it, jest } from '@jest/globals';
 import {
   decodeProviderShareToken,
   encodeProviderShareToken,
+  findConflictingProvider,
   isValidSharePin,
+  resolveUniqueProviderName,
 } from '@/services/providers/providerShareToken';
+import { executeShareImport } from '@/features/providers/ProviderShareSheets';
 import {
   deriveDefaultProviderName,
   normalizeProviderBaseUrl,
@@ -146,5 +149,96 @@ describe('Provider Share Token, URL Normalization & Zero-Token Probe', () => {
     }
     expect(reserveMock).not.toHaveBeenCalled();
     expect(recordProviderHealth).toHaveBeenCalled();
+  });
+
+  it('resolves unique copy names and supports copy vs overwrite share import', async () => {
+    expect(resolveUniqueProviderName('Claude', ['OpenAI', 'claude'])).toBe('Claude (副本)');
+    expect(resolveUniqueProviderName('Claude', ['Claude', 'Claude (副本)'])).toBe('Claude (副本 2)');
+
+    const existing: ProviderConfig = {
+      id: 'prv_existing',
+      name: 'Claude',
+      vendorPreset: 'custom',
+      protocol: 'openai_chat',
+      baseUrl: 'https://api.anthropic.com/v1',
+      chatCompletionsPath: '/v1/messages',
+      modelsPath: '/models',
+      enabled: true,
+      serviceType: 'pay_as_you_go',
+      presetKey: 'anthropic',
+      allowInsecureHttp: false,
+      supportsStream: true,
+      supportsUsage: true,
+      supportsStreamUsage: true,
+      supportsModelsEndpoint: true,
+      health: { status: 'unknown', checkedAt: null, latencyMs: null, errorCode: null },
+      sortOrder: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    expect(findConflictingProvider(' claude ', [existing])?.id).toBe('prv_existing');
+
+    const token = encodeProviderShareToken({
+      name: 'Claude',
+      apiType: 'anthropic',
+      serviceType: 'pay_as_you_go',
+      presetKey: 'anthropic',
+      baseUrl: 'https://api.anthropic.com/v1',
+      chatCompletionsPath: '/v1/messages',
+      modelsPath: '/models',
+      models: [
+        {
+          apiModelId: 'claude-sonnet-4-5',
+          displayName: 'Claude Sonnet 4.5',
+          contextWindowTokens: 200000,
+          maxOutputTokens: 16384,
+        },
+      ],
+      includeApiKey: true,
+      apiKey: 'sk-test-import-secret',
+      pin: '4321',
+    });
+    const decoded = decodeProviderShareToken(token, '4321');
+
+    const createProvider = jest.fn(async () => 'prv_copy_1');
+    const updateProvider = jest.fn(async () => true);
+    const importModelIds = jest.fn(async () => 1);
+
+    const copyResult = await executeShareImport({
+      decoded,
+      conflictStrategy: 'copy',
+      existingProviders: [existing],
+      createProvider,
+      updateProvider,
+      importModelIds,
+    });
+    expect(copyResult).toEqual({
+      providerId: 'prv_copy_1',
+      finalName: 'Claude (副本)',
+      mode: 'created',
+    });
+    expect(createProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Claude (副本)' }),
+      'sk-test-import-secret',
+    );
+    expect(updateProvider).not.toHaveBeenCalled();
+
+    const overwriteResult = await executeShareImport({
+      decoded,
+      conflictStrategy: 'overwrite',
+      existingProviders: [existing],
+      createProvider,
+      updateProvider,
+      importModelIds,
+    });
+    expect(overwriteResult).toEqual({
+      providerId: 'prv_existing',
+      finalName: 'Claude',
+      mode: 'overwritten',
+    });
+    expect(updateProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'prv_existing', name: 'Claude' }),
+      'sk-test-import-secret',
+    );
   });
 });

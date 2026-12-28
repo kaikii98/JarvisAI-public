@@ -61,7 +61,8 @@ describe('settings screen', () => {
 
     // 按截图分组：账户 / 权限 / 通知 / 外观 / 语言 / 成本 / 记忆 / 关于 / 帮助。
     expect(screen.getByText('账户与安全')).toBeTruthy();
-    expect(screen.getByText('权限管理')).toBeTruthy();
+    // 未登录态按 canUserAccessAdmin(user) 隐藏管理员入口
+    expect(screen.queryByText('权限管理')).toBeNull();
     expect(screen.getByText('通知设置')).toBeTruthy();
     expect(screen.getByText('外观与主题')).toBeTruthy();
     expect(screen.getByText('语言设置')).toBeTruthy();

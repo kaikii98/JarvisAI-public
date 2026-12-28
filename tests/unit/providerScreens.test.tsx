@@ -9,7 +9,13 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
-  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
+  router: {
+    push: jest.fn(),
+    replace: jest.fn(),
+    back: jest.fn(),
+    navigate: jest.fn(),
+    canGoBack: () => false,
+  },
   useLocalSearchParams: () => ({ id: 'new' }),
 }));
 
@@ -63,12 +69,9 @@ describe('Provider 列表页', () => {
     await waitFor(() =>
       expect(useProviderStore.getState().isLoaded).toBe(true),
     );
-    expect(
-      view.getByText(
-        '还没有配置任何服务商。点击下方“添加服务商”，快速选择预设或口令导入。',
-      ),
-    ).toBeTruthy();
+    expect(view.getByText('还没有配置自定义服务商')).toBeTruthy();
     expect(view.getAllByText('添加服务商').length).toBeGreaterThan(0);
+    expect(view.getByText('口令导入')).toBeTruthy();
   });
 
   it('创建并通过 Store 展示两个不同厂商的名称与厂商标签', async () => {
@@ -110,8 +113,8 @@ describe('Provider 列表页', () => {
       expect(view.getAllByText(/DeepSeek 官方/).length).toBeGreaterThan(0);
       expect(view.getAllByText(/智谱 GLM 官方/).length).toBeGreaterThan(0);
     });
-    // T1.6.2：列表按计费类型分组。
-    expect(view.getByText('按量付费（2）')).toBeTruthy();
-    expect(view.getAllByText(/0 个模型/).length).toBeGreaterThanOrEqual(2);
+    // 分组展示：按量付费 / 自定义（2）
+    expect(view.getByText('按量付费 / 自定义（2）')).toBeTruthy();
+    expect(view.getAllByText('未填写 API Key · 点击补全配置').length).toBeGreaterThanOrEqual(2);
   });
 });

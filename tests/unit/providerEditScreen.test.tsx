@@ -236,13 +236,12 @@ describe('Provider 新建/编辑页', () => {
     );
 
     await waitFor(() => {
-      expect(view.getByText('＋ 添加模型')).toBeTruthy();
+      expect(view.getByTestId('provider-manual-add-model-btn')).toBeTruthy();
     });
-    // 页面上不再有同步元数据或拉取模型列表按钮
+    // 页面上不再有同步元数据按钮
     expect(view.queryByText('同步模型元数据')).toBeNull();
-    expect(view.queryByText('获取模型列表（真实请求）')).toBeNull();
 
-    await fireEvent.press(view.getByText('＋ 添加模型'));
+    await fireEvent.press(view.getByTestId('provider-manual-add-model-btn'));
     await fireEvent.changeText(view.getByLabelText('Model ID'), 'gpt-4o-mini');
     await fireEvent.press(view.getByText('保存模型'));
 

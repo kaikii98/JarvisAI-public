@@ -1,6 +1,22 @@
 import type { Id } from '@/types/jarvis-contracts';
+import type { ReasoningEffort } from '@/types/chat';
 import type { FxRate, ModelConfig, PriceEntry, ProviderConfig } from '@/types/provider';
 import type { ProviderRepository } from '@/services/repositories/contracts';
+
+/** 新对话默认模型模式：沿用上次 / 固定默认。 */
+export type NewChatDefaultMode = 'last_used' | 'fixed';
+
+export interface NewChatDefaultConfig {
+  mode: NewChatDefaultMode;
+  modelId: Id | null;
+  reasoningEffort: ReasoningEffort;
+}
+
+export const DEFAULT_NEW_CHAT_CONFIG: NewChatDefaultConfig = {
+  mode: 'last_used',
+  modelId: null,
+  reasoningEffort: 'default',
+};
 
 /**
  * 会话模型选择（T1.6.1）。
@@ -76,13 +92,34 @@ export async function resolveChatSelection(
     fxRate: await repository.getUsdCnyRate(),
   });
 
-  // 1) 会话指定模型
+  // 1) 会话指定模型（已有对话不受设置页修改影响）
   const preferred = await tryUseModel(preferredModelId);
   if (preferred !== null) {
     return preferred;
   }
 
-  // 2) 默认模型
+  // 2) 新对话默认策略（沿用上次 / 固定默认）
+  const newChatConfig =
+    (await repository.getNewChatDefaultConfig?.()) ?? DEFAULT_NEW_CHAT_CONFIG;
+
+  if (newChatConfig.mode === 'fixed') {
+    const fixedSelection = await tryUseModel(newChatConfig.modelId);
+    if (fixedSelection !== null) {
+      return fixedSelection;
+    }
+  } else {
+    const recentIds = await repository.getRecentModelIds();
+    const lastUsedSelection = await tryUseModel(recentIds[0] ?? null);
+    if (lastUsedSelection !== null) {
+      return lastUsedSelection;
+    }
+    const configuredSelection = await tryUseModel(newChatConfig.modelId);
+    if (configuredSelection !== null) {
+      return configuredSelection;
+    }
+  }
+
+  // 3) 兼容旧默认模型设置
   const defaultModelId = await repository.getDefaultModelId();
   const defaultSelection = await tryUseModel(defaultModelId);
   if (defaultSelection !== null) {

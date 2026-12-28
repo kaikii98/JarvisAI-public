@@ -39,6 +39,7 @@ import type {
 import { deriveConversationTitle } from '@/utils/format';
 import { createId } from '@/utils/id';
 import { logger } from '@/utils/logger';
+import { useProviderStore } from '@/stores/providerStore';
 
 const DEFAULT_TITLE = '新对话';
 
@@ -1095,10 +1096,15 @@ export const useChatStore = create<ChatState>((set, get) => {
       }
 
       const now = Date.now();
+      const newChatDefault = useProviderStore.getState().newChatDefault;
+      const resolvedModelId =
+        newChatDefault.mode === 'fixed' && newChatDefault.modelId !== null
+          ? newChatDefault.modelId
+          : (current?.modelId ?? null);
       const conversation: Conversation = {
         id: createId('conv'),
         title: DEFAULT_TITLE,
-        modelId: current?.modelId ?? null,
+        modelId: resolvedModelId,
         createdAt: now,
         updatedAt: now,
         lastMessageAt: null,
@@ -1111,6 +1117,7 @@ export const useChatStore = create<ChatState>((set, get) => {
           [conversation.id]: [],
         },
         currentConversationId: conversation.id,
+        reasoningEffort: newChatDefault.reasoningEffort ?? previous.reasoningEffort,
         isGenerating: false,
         generatingConversationId: null,
         lastChatError: null,
@@ -1542,7 +1549,10 @@ export const useChatStore = create<ChatState>((set, get) => {
       try {
         const providerRepository =
           getProviderRepository() ?? (await initializeProviderRepository());
-        await providerRepository.setDefaultModelId(modelId);
+        const newChatDefault = useProviderStore.getState().newChatDefault;
+        if (newChatDefault.mode !== 'fixed') {
+          await providerRepository.setDefaultModelId(modelId);
+        }
         // T1.6.2：记录最近使用（app_settings JSON，无需新迁移）。
         await providerRepository.addRecentModelId(modelId);
       } catch (error) {

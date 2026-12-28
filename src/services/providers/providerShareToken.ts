@@ -410,3 +410,39 @@ export function decodeProviderShareToken(
     apiKey,
   };
 }
+
+/** 按忽略大小写与首尾空格查找同名服务商，用于导入防误覆盖。 */
+export function findConflictingProvider<T extends { name: string }>(
+  targetName: string,
+  providers: readonly T[],
+): T | null {
+  const normalized = targetName.trim().toLowerCase();
+  if (normalized.length === 0) {
+    return null;
+  }
+  return (
+    providers.find((item) => item.name.trim().toLowerCase() === normalized) ??
+    null
+  );
+}
+
+/** 同名时生成不冲突的新名称（如 `Claude (副本)`、`Claude (副本 2)`）。 */
+export function resolveUniqueProviderName(
+  baseName: string,
+  existingNames: readonly string[],
+): string {
+  const clean = baseName.trim() || '自定义服务商';
+  const used = new Set(existingNames.map((n) => n.trim().toLowerCase()));
+  if (!used.has(clean.toLowerCase())) {
+    return clean;
+  }
+  const firstCandidate = `${clean} (副本)`;
+  if (!used.has(firstCandidate.toLowerCase())) {
+    return firstCandidate;
+  }
+  let index = 2;
+  while (used.has(`${clean} (副本 ${index})`.toLowerCase())) {
+    index += 1;
+  }
+  return `${clean} (副本 ${index})`;
+}

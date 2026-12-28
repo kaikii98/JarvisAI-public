@@ -32,6 +32,10 @@ import {
   type ModelMetadataSyncSummary,
 } from '@/services/providers/modelMetadataService';
 import { validateModelConfig } from '@/services/providers/providerValidator';
+import {
+  DEFAULT_NEW_CHAT_CONFIG,
+  type NewChatDefaultConfig,
+} from '@/services/ai/modelSelection';
 import { logger } from '@/utils/logger';
 
 /**
@@ -75,6 +79,8 @@ type ProviderState = {
   pricesByModel: Record<Id, PriceEntry | null>;
   defaultProviderId: Id | null;
   defaultModelId: Id | null;
+  newChatDefault: NewChatDefaultConfig;
+  sessionHeaders: Record<Id, string>;
   /** T1.6.2：最近使用的模型（最新在前）。 */
   recentModelIds: Id[];
   fxRate: FxRate | null;
@@ -101,6 +107,11 @@ type ProviderState = {
   setProviderEnabled: (id: Id, enabled: boolean) => Promise<void>;
   setDefaultProvider: (id: Id | null) => Promise<void>;
   setDefaultModel: (id: Id | null) => Promise<void>;
+  setNewChatDefault: (patch: Partial<NewChatDefaultConfig>) => Promise<void>;
+  setProviderSessionHeader: (
+    providerId: Id,
+    headerName: string | null,
+  ) => Promise<void>;
   loadRecents: () => Promise<void>;
   /** T1.6.2：请求服务商模型列表（用户主动触发；失败不清空已保存模型）。 */
   fetchModelsForProvider: (
@@ -217,6 +228,8 @@ export const useProviderStore = create<ProviderState>((set, get) => {
     pricesByModel: {},
     defaultProviderId: null,
     defaultModelId: null,
+    newChatDefault: { ...DEFAULT_NEW_CHAT_CONFIG },
+    sessionHeaders: {},
     recentModelIds: [],
     fxRate: null,
     keyStatus: {},
@@ -259,6 +272,12 @@ export const useProviderStore = create<ProviderState>((set, get) => {
           budget,
           defaultProviderId: await repository.getDefaultProviderId(),
           defaultModelId: await repository.getDefaultModelId(),
+          newChatDefault:
+            (await repository.getNewChatDefaultConfig?.()) ?? {
+              ...DEFAULT_NEW_CHAT_CONFIG,
+            },
+          sessionHeaders:
+            (await repository.getProviderSessionHeaders?.()) ?? {},
           recentModelIds: [...(await repository.getRecentModelIds())],
           fxRate: await repository.getUsdCnyRate(),
           isLoaded: true,
@@ -375,6 +394,7 @@ export const useProviderStore = create<ProviderState>((set, get) => {
             ),
             keyStatus,
             defaultProviderId: nextDefault,
+            sessionHeaders: entriesWithout(state.sessionHeaders, id),
             // 测试结果随 Provider 一起清理。
             lastTest: entriesWithout(state.lastTest, id),
             isTesting: entriesWithout(state.isTesting, id),
@@ -427,6 +447,54 @@ export const useProviderStore = create<ProviderState>((set, get) => {
       } catch (error) {
         logger.error('默认模型写入失败', error);
         set({ error: '默认模型保存失败。' });
+      }
+    },
+
+    setNewChatDefault: async (patch) => {
+      const current = get().newChatDefault;
+      const next: NewChatDefaultConfig = {
+        ...current,
+        ...patch,
+      };
+      set({ newChatDefault: next });
+      const repository = getProviderRepository();
+      if (repository === null) {
+        return;
+      }
+      try {
+        await repository.setNewChatDefaultConfig?.(next);
+        if (next.mode === 'fixed' && next.modelId !== null) {
+          set({ defaultModelId: next.modelId });
+          await repository.setDefaultModelId(next.modelId);
+        }
+      } catch (error) {
+        logger.error('新对话默认设置写入失败', error);
+        set({ error: '新对话默认设置保存失败。' });
+      }
+    },
+
+    setProviderSessionHeader: async (providerId, headerName) => {
+      const clean = headerName?.trim() ?? '';
+      set((state) => {
+        const next = { ...state.sessionHeaders };
+        if (clean.length === 0) {
+          delete next[providerId];
+        } else {
+          next[providerId] = clean;
+        }
+        return { sessionHeaders: next };
+      });
+      const repository = getProviderRepository();
+      if (repository === null) {
+        return;
+      }
+      try {
+        await repository.setProviderSessionHeader?.(
+          providerId,
+          clean.length > 0 ? clean : null,
+        );
+      } catch (error) {
+        logger.error('会话头设置写入失败', error);
       }
     },
 
@@ -722,6 +790,8 @@ export const useProviderStore = create<ProviderState>((set, get) => {
         pricesByModel: {},
         defaultProviderId: null,
         defaultModelId: null,
+        newChatDefault: { ...DEFAULT_NEW_CHAT_CONFIG },
+        sessionHeaders: {},
         recentModelIds: [],
         fxRate: null,
         keyStatus: {},

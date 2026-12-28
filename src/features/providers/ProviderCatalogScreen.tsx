@@ -19,8 +19,14 @@ import {
 } from '@/services/providers/providerCatalog';
 import {
   decodeProviderShareToken,
+  findConflictingProvider,
   type DecodedProviderShare,
 } from '@/services/providers/providerShareToken';
+import { useProviderStore } from '@/stores/providerStore';
+import {
+  executeShareImport,
+  type ImportConflictStrategy,
+} from './ProviderShareSheets';
 import {
   recognizeProviderUrl,
   type RecognitionResult,
@@ -33,6 +39,11 @@ type CatalogTab = 'presets' | 'import';
 const CATALOG_TABS: readonly SegmentedControlOption<CatalogTab>[] = [
   { value: 'presets', label: '预设厂商' },
   { value: 'import', label: '口令导入' },
+];
+
+const CONFLICT_STRATEGY_OPTIONS: readonly SegmentedControlOption<ImportConflictStrategy>[] = [
+  { value: 'copy', label: '新建副本（默认）' },
+  { value: 'overwrite', label: '覆盖已有' },
 ];
 
 let pendingShareImport: DecodedProviderShare | null = null;
@@ -72,6 +83,12 @@ export function ProviderCatalogScreen() {
   const [sharePinInput, setSharePinInput] = useState('');
   const [shareError, setShareError] = useState<string | null>(null);
   const [decodedPreview, setDecodedPreview] = useState<DecodedProviderShare | null>(null);
+  const [conflictStrategy, setConflictStrategy] =
+    useState<ImportConflictStrategy>('copy');
+  const providers = useProviderStore((state) => state.providers);
+  const createProvider = useProviderStore((state) => state.createProvider);
+  const updateProvider = useProviderStore((state) => state.updateProvider);
+  const importModelIds = useProviderStore((state) => state.importModelIds);
 
   const handleParseShareToken = () => {
     setShareError(null);
@@ -87,14 +104,31 @@ export function ProviderCatalogScreen() {
     }
   };
 
-  const handleConfirmShareImport = () => {
+  const handleConfirmShareImport = async () => {
     if (!decodedPreview) return;
     if (decodedPreview.requiresPin && decodedPreview.apiKey === null) {
       setShareError('请先输入正确的提取码并解析出 API Key。');
       return;
     }
-    pendingShareImport = decodedPreview;
-    router.push('/providers/create?importToken=1');
+    if (providers.length === 0) {
+      pendingShareImport = decodedPreview;
+      router.push('/providers/create?importToken=1');
+      return;
+    }
+    const result = await executeShareImport({
+      decoded: decodedPreview,
+      conflictStrategy,
+      existingProviders: providers,
+      createProvider,
+      updateProvider,
+      importModelIds,
+    });
+    if (result !== null) {
+      router.replace(`/providers/${result.providerId}`);
+    } else {
+      pendingShareImport = decodedPreview;
+      router.push('/providers/create?importToken=1');
+    }
   };
 
   const searchedEntries = useMemo(() => {
@@ -197,6 +231,24 @@ export function ProviderCatalogScreen() {
                   variant="info"
                 />
               ) : null}
+              {decodedPreview !== null &&
+              findConflictingProvider(decodedPreview.name, providers) !== null ? (
+                <View style={styles.conflictBox}>
+                  <Text
+                    style={[
+                      styles.suggestionLabel,
+                      { color: theme.colors.textSecondary, paddingHorizontal: 0 },
+                    ]}
+                  >
+                    同名渠道处理
+                  </Text>
+                  <SegmentedControl
+                    onChange={setConflictStrategy}
+                    options={CONFLICT_STRATEGY_OPTIONS}
+                    value={conflictStrategy}
+                  />
+                </View>
+              ) : null}
               <View style={styles.buttonRow}>
                 <Button
                   disabled={shareTokenInput.trim().length === 0}
@@ -207,7 +259,7 @@ export function ProviderCatalogScreen() {
                 {decodedPreview !== null &&
                 (!decodedPreview.requiresPin || decodedPreview.apiKey !== null) ? (
                   <Button
-                    onPress={handleConfirmShareImport}
+                    onPress={() => void handleConfirmShareImport()}
                     title="填入配置并导入"
                   />
                 ) : null}
@@ -364,5 +416,8 @@ const styles = StyleSheet.create({
     ...typography.footnote,
     paddingHorizontal: spacing.page,
     paddingVertical: spacing.md,
+  },
+  conflictBox: {
+    gap: spacing.xs,
   },
 });

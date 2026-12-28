@@ -37,6 +37,8 @@ export type ModelReasoningBarProps = {
   /** JAI-01：三态自主联网模式（auto / on / off）。 */
   webSearchMode?: WebSearchMode;
   onCycleWebSearchMode?: () => void;
+  /** 可选思考档位过滤；不传显示全部 4 档，传空数组时隐藏思考分段。 */
+  availableEfforts?: readonly ReasoningEffort[];
 };
 
 export function ModelReasoningBar({
@@ -48,11 +50,16 @@ export function ModelReasoningBar({
   onToggleWebSearch,
   webSearchMode,
   onCycleWebSearchMode,
+  availableEfforts,
 }: ModelReasoningBarProps) {
   const theme = useColorTheme();
   const trimmedName = modelName?.trim() ?? '';
   const hasModel = trimmedName.length > 0;
   const displayName = hasModel ? trimmedName : '未配置模型';
+  const visibleEfforts =
+    availableEfforts === undefined
+      ? EFFORT_OPTIONS
+      : EFFORT_OPTIONS.filter((opt) => availableEfforts.includes(opt.value));
 
   return (
     <View style={styles.container} testID="model-reasoning-bar">
@@ -209,6 +216,7 @@ export function ModelReasoningBar({
         </Pressable>
       ) : null}
 
+      {visibleEfforts.length > 0 ? (
       <View style={styles.reasoningGroup}>
         <Text
           maxFontSizeMultiplier={1.2}
@@ -226,7 +234,7 @@ export function ModelReasoningBar({
             },
           ]}
         >
-          {EFFORT_OPTIONS.map((option) => {
+          {visibleEfforts.map((option) => {
             const selected = option.value === reasoningEffort;
             return (
               <Pressable
@@ -260,6 +268,7 @@ export function ModelReasoningBar({
           })}
         </View>
       </View>
+      ) : null}
     </View>
   );
 }

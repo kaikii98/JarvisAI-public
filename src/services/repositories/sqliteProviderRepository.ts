@@ -39,6 +39,10 @@ import {
   normalizeJaiSettings,
   type JaiSettings,
 } from '@/services/jai/types';
+import {
+  DEFAULT_NEW_CHAT_CONFIG,
+  type NewChatDefaultConfig,
+} from '@/services/ai/modelSelection';
 
 type ProviderRow = {
   id: string;
@@ -158,6 +162,8 @@ const THEME_PREFERENCE_VALUES = ['system', 'light', 'dark'] as const;
 /** JME-MEMORY-OVERVIEW-01：本地整理摘要缓存（派生数据，不含记忆原文）。 */
 const LOCAL_OVERVIEW_KEY = 'jme.overview.local_ai.v1';
 const MODEL_SYNC_STATE_KEY = 'models.sync.state.v1';
+const NEW_CHAT_DEFAULT_KEY = 'chat.new_chat_default';
+const PROVIDER_SESSION_HEADERS_KEY = 'provider.session_headers';
 
 const JME_EXTRACTION_MODES: readonly JmeExtractionMode[] = ['local', 'llm', 'auto'];
 
@@ -929,6 +935,95 @@ export class SqliteProviderRepository implements ProviderRepository {
     await this.writeSetting(
       JAI_SETTINGS_KEY,
       JSON.stringify(normalizeJaiSettings(settings)),
+      'json',
+    );
+  }
+
+  async getNewChatDefaultConfig(): Promise<NewChatDefaultConfig> {
+    const raw = await this.readSetting(NEW_CHAT_DEFAULT_KEY);
+    if (raw === null || raw.trim().length === 0) {
+      return { ...DEFAULT_NEW_CHAT_CONFIG };
+    }
+    try {
+      const parsed = JSON.parse(raw) as Partial<NewChatDefaultConfig> | null;
+      if (typeof parsed !== 'object' || parsed === null) {
+        return { ...DEFAULT_NEW_CHAT_CONFIG };
+      }
+      const mode = parsed.mode === 'fixed' ? 'fixed' : 'last_used';
+      const modelId =
+        typeof parsed.modelId === 'string' && parsed.modelId.trim().length > 0
+          ? parsed.modelId.trim()
+          : null;
+      const effort =
+        parsed.reasoningEffort === 'low' ||
+        parsed.reasoningEffort === 'medium' ||
+        parsed.reasoningEffort === 'high'
+          ? parsed.reasoningEffort
+          : 'default';
+      return { mode, modelId, reasoningEffort: effort };
+    } catch {
+      return { ...DEFAULT_NEW_CHAT_CONFIG };
+    }
+  }
+
+  async setNewChatDefaultConfig(config: NewChatDefaultConfig): Promise<void> {
+    const normalized: NewChatDefaultConfig = {
+      mode: config.mode === 'fixed' ? 'fixed' : 'last_used',
+      modelId:
+        typeof config.modelId === 'string' && config.modelId.trim().length > 0
+          ? config.modelId.trim()
+          : null,
+      reasoningEffort:
+        config.reasoningEffort === 'low' ||
+        config.reasoningEffort === 'medium' ||
+        config.reasoningEffort === 'high'
+          ? config.reasoningEffort
+          : 'default',
+    };
+    await this.writeSetting(
+      NEW_CHAT_DEFAULT_KEY,
+      JSON.stringify(normalized),
+      'json',
+    );
+  }
+
+  async getProviderSessionHeaders(): Promise<Record<Id, string>> {
+    const raw = await this.readSetting(PROVIDER_SESSION_HEADERS_KEY);
+    if (raw === null || raw.trim().length === 0) {
+      return {};
+    }
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        return {};
+      }
+      const out: Record<Id, string> = {};
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === 'string' && v.trim().length > 0) {
+          out[k] = v.trim();
+        }
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  }
+
+  async setProviderSessionHeader(
+    providerId: Id,
+    headerName: string | null,
+  ): Promise<void> {
+    const current = await this.getProviderSessionHeaders();
+    const next = { ...current };
+    const clean = headerName?.trim() ?? '';
+    if (clean.length === 0) {
+      delete next[providerId];
+    } else {
+      next[providerId] = clean;
+    }
+    await this.writeSetting(
+      PROVIDER_SESSION_HEADERS_KEY,
+      JSON.stringify(next),
       'json',
     );
   }

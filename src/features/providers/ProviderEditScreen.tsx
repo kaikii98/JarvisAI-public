@@ -1,55 +1,36 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
-import { router, useLocalSearchParams, Stack } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Banner,
-  Button,
-  GroupedSection,
-  Row,
-  Screen,
-  SegmentedControl,
-} from '@/components/ui';
+  Alert,
+  Pressable,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Banner, Button, Screen, SegmentedControl } from '@/components/ui';
 import type { SegmentedControlOption } from '@/components/ui/SegmentedControl';
-import { spacing, typography } from '@/constants/theme';
+import { radii, spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
-import type { Id } from '@/types/jarvis-contracts';
-import type {
-  ModelConfig,
-  NewPriceInput,
-  PriceCurrency,
-  VendorPreset,
-} from '@/types/provider';
 import { formatMicroCny } from '@/services/budget/budgetGuard';
-import {
-  formatModelMetaLine,
-} from '@/utils/modelMetadataFormat';
-import {
-  getCatalogEntry,
-  type PresetModel,
-} from '@/services/providers/providerCatalog';
-import {
-  encodeProviderShareToken,
-  isValidSharePin,
-  type ShareModelSummary,
-} from '@/services/providers/providerShareToken';
-import { getSecureKeyStore } from '@/services/security/apiKeyStore';
-import type { ServiceType } from '@/types/provider';
-import {
-  deriveDefaultProviderName,
-  normalizeProviderBaseUrl,
-  validateProviderConfig,
-} from '@/services/providers/providerValidator';
-import type { NewModelInput } from '@/types/provider';
+import { serviceTypeLabel } from '@/services/providers/providerCatalog';
 import { useProviderStore } from '@/stores/providerStore';
-import { getSecureStorageFullLabel, getSecureStorageName } from '@/utils/platformStorageLabel';
-import { consumePendingShareImport } from './ProviderCatalogScreen';
-import { FormTextField, SwitchRow } from './components';
-
-/** 表单模型输入：新建时无 id，编辑时带 id。 */
-type ModelFormInput = NewModelInput & { id?: Id };
-
-type ApiProtocol = 'openai' | 'anthropic' | 'gemini';
+import type { ModelConfig, ServiceType } from '@/types/provider';
+import {
+  getSecureStorageFullLabel,
+  getSecureStorageName,
+} from '@/utils/platformStorageLabel';
+import { FormTextField } from './components';
+import {
+  extractModelReasoningTiers,
+  formatTokenCountShort,
+  ModelTuneSheet,
+  PROVIDER_TEAL,
+  PROVIDER_TEAL_SOFT,
+} from './ModelTuneSheet';
+import { ShareExportSheet } from './ProviderShareSheets';
+import { type ApiProtocol, useProviderForm } from './useProviderForm';
 
 const API_PROTOCOL_OPTIONS: readonly SegmentedControlOption<ApiProtocol>[] = [
   { value: 'openai', label: 'OpenAI 兼容' },
@@ -57,52 +38,12 @@ const API_PROTOCOL_OPTIONS: readonly SegmentedControlOption<ApiProtocol>[] = [
   { value: 'gemini', label: 'Gemini' },
 ];
 
-
-const CURRENCY_OPTIONS: readonly SegmentedControlOption<PriceCurrency>[] = [
-  { value: 'CNY', label: '人民币（¥）' },
-  { value: 'USD', label: '美元（$）' },
-];
-
 const SERVICE_TYPE_OPTIONS: readonly SegmentedControlOption<ServiceType>[] = [
   { value: 'pay_as_you_go', label: '按量付费' },
-  { value: 'subscription', label: '订阅' },
+  { value: 'subscription', label: '订阅服务' },
   { value: 'custom', label: '自定义' },
 ];
 
-function presetModelPriceLabel(preset: PresetModel): string {
-  const price = preset.price;
-  if (price === null) {
-    return '价格待填写';
-  }
-  const symbol = price.currency === 'USD' ? '$' : '¥';
-  const status =
-    price.status === 'documented'
-      ? '已核实'
-      : price.status === 'unverified'
-        ? '未核实'
-        : price.status === 'subscription'
-          ? '订阅内'
-          : '未知';
-  return `${symbol}${price.inputPerMtok}/${symbol}${price.outputPerMtok} · ${status}`;
-}
-
-const EMPTY_MODEL_FORM = {
-  displayName: '',
-  apiModelId: '',
-  contextWindowTokens: '32768',
-  maxOutputTokens: '2048',
-  currency: 'CNY' as PriceCurrency,
-  inputPrice: '',
-  outputPrice: '',
-  cachePrice: '',
-  enabled: true,
-};
-
-/**
- * 选择器兜底必须是模块级稳定引用：`?? []` 会在每次 getSnapshot 时
- * 创建新数组，触发 Zustand/React 的无限渲染（新建页 routeId='new'
- * 时 modelsByProvider 没有该键，必然命中）。
- */
 const EMPTY_MODELS: readonly ModelConfig[] = [];
 
 export function ProviderEditScreen() {
@@ -114,476 +55,169 @@ export function ProviderEditScreen() {
     importToken?: string;
   }>();
   const routeId = typeof params.id === 'string' ? params.id : 'new';
-  const isCreate = routeId === 'new';
   const presetParamKey =
     typeof params.preset === 'string' ? params.preset : null;
-  const catalogEntry = useMemo(
-    () => getCatalogEntry(presetParamKey),
-    [presetParamKey],
-  );
+  const paramBaseUrl =
+    typeof params.baseUrl === 'string' && params.baseUrl.length > 0
+      ? params.baseUrl
+      : null;
 
-  const provider = useProviderStore((state) =>
-    state.providers.find((item) => item.id === routeId),
-  );
   const models = useProviderStore(
     (state) => state.modelsByProvider[routeId] ?? EMPTY_MODELS,
   );
   const pricesByModel = useProviderStore((state) => state.pricesByModel);
   const keyStatus = useProviderStore((state) => state.keyStatus[routeId]);
-  const defaultProviderId = useProviderStore((state) => state.defaultProviderId);
   const isTesting = useProviderStore((state) => state.isTesting[routeId] ?? false);
   const lastTest = useProviderStore((state) => state.lastTest[routeId]);
   const isSaving = useProviderStore((state) => state.isSaving);
   const storeError = useProviderStore((state) => state.error);
 
   const hydrate = useProviderStore((state) => state.hydrate);
-  const createProviderAction = useProviderStore((state) => state.createProvider);
-  const updateProviderAction = useProviderStore((state) => state.updateProvider);
   const deleteProviderAction = useProviderStore((state) => state.deleteProvider);
-  const setDefaultProviderAction = useProviderStore(
-    (state) => state.setDefaultProvider,
-  );
   const saveModelAction = useProviderStore((state) => state.saveModel);
   const deleteModelAction = useProviderStore((state) => state.deleteModel);
-  const importCatalogModelsAction = useProviderStore(
-    (state) => state.importCatalogModels,
+  const fetchModelsForProvider = useProviderStore(
+    (state) => state.fetchModelsForProvider,
   );
+  const importModelIds = useProviderStore((state) => state.importModelIds);
   const testConnectionAction = useProviderStore((state) => state.testConnection);
-
-  const [name, setName] = useState('');
-  const [apiProtocol, setApiProtocol] = useState<ApiProtocol>('openai');
-  const [vendorPreset, setVendorPreset] = useState<VendorPreset>('openai');
-  const [baseUrl, setBaseUrl] = useState('');
-  const [chatPath, setChatPath] = useState('/chat/completions');
-  const [modelsPath, setModelsPath] = useState('/models');
-  const [allowInsecureHttp, setAllowInsecureHttp] = useState(false);
-  const [apiKeyInput, setApiKeyInput] = useState('');
-  const [editingApiKey, setEditingApiKey] = useState(false);
-  const [modelForm, setModelForm] = useState(EMPTY_MODEL_FORM);
-  const [editingModelId, setEditingModelId] = useState<Id | null>(null);
-  const [modelFormVisible, setModelFormVisible] = useState(false);
-  const [showModelAdvanced, setShowModelAdvanced] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [serviceType, setServiceType] = useState<ServiceType>('pay_as_you_go');
-  const [presetKey, setPresetKey] = useState<string | null>(null);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [selectedPresetModelIds, setSelectedPresetModelIds] = useState<
-    string[]
-  >([]);
-  const [importedModels, setImportedModels] = useState<ShareModelSummary[]>([]);
-  const protocolManuallySelectedRef = useRef(false);
-  const [shareOpen, setShareOpen] = useState(false);
-  const [shareIncludeKey, setShareIncludeKey] = useState(false);
-  const [sharePin, setSharePin] = useState('');
-  const [shareTokenOut, setShareTokenOut] = useState('');
-  const [shareNotice, setShareNotice] = useState<string | null>(null);
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
 
-  // 口令导入：从内存一次性读取解析结果（密钥不落 URL 或 SQLite）
-  useEffect(() => {
-    if (!isCreate || params.importToken !== '1') {
-      return;
-    }
-    const imported = consumePendingShareImport();
-    if (imported === null) {
-      return;
-    }
-    setName(imported.name);
-    setApiProtocol(imported.apiType);
-    setServiceType(imported.serviceType);
-    setPresetKey(imported.presetKey);
-    setBaseUrl(imported.baseUrl);
-    setChatPath(imported.chatCompletionsPath);
-    setModelsPath(imported.modelsPath);
-    setImportedModels(imported.models);
-    if (imported.apiKey !== null && imported.apiKey.length > 0) {
-      setApiKeyInput(imported.apiKey);
-    }
-  }, [isCreate, params.importToken]);
+  const form = useProviderForm({
+    routeId,
+    presetParamKey,
+    paramBaseUrl,
+    importTokenFlag: params.importToken === '1',
+  });
 
-  // 创建页：按目录预设铺底（名称/协议/地址/路径/计费类型/预设模型）。
-  useEffect(() => {
-    if (!isCreate || catalogEntry === null) {
-      return;
+  const [modelSearch, setModelSearch] = useState('');
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [fetchNotice, setFetchNotice] = useState<string | null>(null);
+  const [manualAddOpen, setManualAddOpen] = useState(false);
+  const [manualModelId, setManualModelId] = useState('');
+  const [manualDisplayName, setManualDisplayName] = useState('');
+  const [tuningModel, setTuningModel] = useState<ModelConfig | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+
+  const filteredModels = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase();
+    if (q.length === 0) {
+      return models;
     }
-    const paramBaseUrl =
-      typeof params.baseUrl === 'string' && params.baseUrl.length > 0
-        ? params.baseUrl
-        : null;
-    const resolvedProtocol: ApiProtocol =
-      catalogEntry.apiType ??
-      (catalogEntry.key === 'anthropic'
-        ? 'anthropic'
-        : catalogEntry.key === 'gemini'
-          ? 'gemini'
-          : 'openai');
-    setName(catalogEntry.displayName);
-    setApiProtocol(resolvedProtocol);
-    protocolManuallySelectedRef.current = false;
-    setVendorPreset(catalogEntry.vendorPreset);
-    setBaseUrl(paramBaseUrl ?? catalogEntry.baseUrl ?? 'https://');
-    setChatPath(catalogEntry.chatCompletionsPath);
-    setModelsPath(catalogEntry.modelsPath ?? '/models');
-    setServiceType(catalogEntry.serviceType);
-    setPresetKey(catalogEntry.key);
-    setSelectedPresetModelIds(
-      catalogEntry.models.map((presetModel) => presetModel.modelId),
+    return models.filter(
+      (m) =>
+        m.displayName.toLowerCase().includes(q) ||
+        m.apiModelId.toLowerCase().includes(q),
     );
-    // 未验证/自定义预设没有地址，直接展开高级设置供填写。
-    if (paramBaseUrl === null && catalogEntry.baseUrl === null) {
-      setShowAdvanced(true);
-    }
-  }, [isCreate, catalogEntry, params.baseUrl]);
+  }, [models, modelSearch]);
 
-  useEffect(() => {
-    if (isCreate) {
+  const enabledModelCount = useMemo(
+    () => models.filter((m) => m.enabled).length,
+    [models],
+  );
+
+  const handleFetchModels = async () => {
+    form.setFormError(null);
+    setFetchNotice(null);
+    if (form.isCreate) {
+      form.setFormError('请先保存配置，再获取模型列表。');
       return;
     }
-    if (provider !== undefined) {
-      setName(provider.name);
-      setVendorPreset(provider.vendorPreset);
-      setBaseUrl(provider.baseUrl);
-      setChatPath(provider.chatCompletionsPath);
-      setModelsPath(provider.modelsPath);
-      setAllowInsecureHttp(provider.allowInsecureHttp);
-      setServiceType(provider.serviceType);
-      setPresetKey(provider.presetKey);
-      if (provider.chatCompletionsPath.includes('messages')) {
-        setApiProtocol('anthropic');
-      } else if (provider.baseUrl.includes('generativelanguage.googleapis.com')) {
-        setApiProtocol('gemini');
-      } else {
-        setApiProtocol('openai');
-      }
-    }
-  }, [isCreate, provider]);
-
-  const handleSelectProtocol = (protocol: ApiProtocol) => {
-    protocolManuallySelectedRef.current = true;
-    setApiProtocol(protocol);
-    if (protocol === 'anthropic') {
-      setVendorPreset('custom');
-      setChatPath('/v1/messages');
-    } else if (protocol === 'gemini') {
-      setVendorPreset('custom');
-      setChatPath('/chat/completions');
-    } else {
-      setVendorPreset('openai');
-      setChatPath('/chat/completions');
-    }
-  };
-
-  const handleBaseUrlChange = (nextUrl: string) => {
-    setBaseUrl(nextUrl);
-    if (!protocolManuallySelectedRef.current) {
-      const lower = nextUrl.toLowerCase();
-      if (lower.includes('anthropic.com')) {
-        setApiProtocol('anthropic');
-      } else if (lower.includes('generativelanguage.googleapis.com')) {
-        setApiProtocol('gemini');
-      }
-    }
-  };
-
-  const urlNorm = useMemo(() => normalizeProviderBaseUrl(baseUrl), [baseUrl]);
-
-  const openModelForm = (modelId: Id | null) => {
-    if (modelId === null) {
-      setEditingModelId(null);
-      setModelForm(EMPTY_MODEL_FORM);
-      setShowModelAdvanced(false);
-      setModelFormVisible(true);
+    setFetchingModels(true);
+    const savedId = await form.persistProvider();
+    if (savedId === null) {
+      setFetchingModels(false);
       return;
     }
-    const model = models.find((item) => item.id === modelId);
-    const price = model === undefined ? null : pricesByModel[model.id] ?? null;
-    if (model === undefined) {
+    const res = await fetchModelsForProvider(savedId);
+    if (!res.ok) {
+      setFetchingModels(false);
+      setFetchNotice(`获取失败：${res.message}`);
       return;
     }
-    setEditingModelId(model.id);
-    setModelForm({
-      displayName: model.displayName,
-      apiModelId: model.apiModelId,
-      contextWindowTokens: String(model.contextWindowTokens),
-      maxOutputTokens: String(model.maxOutputTokens),
-      currency: price?.currency ?? 'CNY',
-      inputPrice: price === null ? '' : String(price.inputPerMtok),
-      outputPrice: price === null ? '' : String(price.outputPerMtok),
-      cachePrice:
-        price === null || price.cacheHitPerMtok === null
-          ? ''
-          : String(price.cacheHitPerMtok),
-      enabled: model.enabled,
-    });
-    setShowModelAdvanced(false);
-    setModelFormVisible(true);
+    const added = await importModelIds(savedId, res.modelIds);
+    setFetchingModels(false);
+    setFetchNotice(
+      added > 0
+        ? `已通过 /models 拉取并新增 ${added} 个模型（零 Token 消耗）。`
+        : `已校验 /models（共 ${res.modelIds.length} 个模型，均已存在）。`,
+    );
   };
 
-  const buildModelInput = (): ModelFormInput | null => {
-    const context = Number(modelForm.contextWindowTokens);
-    const maxOut = Number(modelForm.maxOutputTokens);
-    const trimmedModelId = modelForm.apiModelId.trim();
-    const trimmedDisplayName = modelForm.displayName.trim() || trimmedModelId;
-    if (
-      trimmedModelId.length === 0 ||
-      !Number.isFinite(context) ||
-      context <= 0 ||
-      !Number.isFinite(maxOut) ||
-      maxOut < 1
-    ) {
-      setFormError('模型配置无效：Model ID 不能为空，且上下文与最大输出须为正数。');
-      return null;
+  const handleManualAddModel = async () => {
+    form.setFormError(null);
+    const trimmedId = manualModelId.trim();
+    if (trimmedId.length === 0) {
+      form.setFormError('请填写 Model ID。');
+      return;
     }
-    return {
-      id: editingModelId ?? undefined,
-      providerId: routeId,
-      apiModelId: trimmedModelId,
-      displayName: trimmedDisplayName,
-      roleTag: null,
-      enabled: modelForm.enabled,
-      contextWindowTokens: Math.floor(context),
-      maxOutputTokens: Math.floor(maxOut),
-      maxTokensField: 'max_tokens',
-      thinkingMode: 'omit',
-      supportsTemperature: true,
-      firstReplyDelayMs: 60000,
-      idleTimeoutMs: 45000,
-    };
-  };
-
-  const buildPriceInput = (): NewPriceInput | null => {
-    const inputPrice = Number(modelForm.inputPrice);
-    const outputPrice = Number(modelForm.outputPrice);
-    if (!Number.isFinite(inputPrice) || inputPrice < 0 || !Number.isFinite(outputPrice) || outputPrice < 0) {
-      setFormError('价格必须为非负数字；价格未知时不能发起真实请求。');
-      return null;
+    if (form.isCreate) {
+      form.setFormError('新服务商请先点击“保存配置”，再添加模型。');
+      return;
     }
-    if (inputPrice === 0 && outputPrice === 0) {
-      setFormError('输入/输出价格不能同时为 0；价格未知时不能发起真实请求。');
-      return null;
-    }
-    const cacheRaw = modelForm.cachePrice.trim();
-    const cachePrice = cacheRaw.length === 0 ? null : Number(cacheRaw);
-    if (cachePrice !== null && (!Number.isFinite(cachePrice) || cachePrice < 0)) {
-      setFormError('缓存价格必须为非负数字或留空。');
-      return null;
-    }
-    const model = editingModelId ?? null;
-    return {
-      modelId: model ?? '',
-      currency: modelForm.currency,
-      inputPerMtok: inputPrice,
-      outputPerMtok: outputPrice,
-      cacheHitPerMtok: cachePrice,
-      effectiveFrom: Date.now(),
-      sourceType: 'manual',
-      sourceNote: null,
-    };
-  };
-
-  const persistProvider = async (): Promise<boolean> => {
-    const normalizedUrl = normalizeProviderBaseUrl(baseUrl).normalized;
-    const effectiveName =
-      isCreate && name.trim().length === 0
-        ? deriveDefaultProviderName(normalizedUrl)
-        : name.trim();
-    const draft = {
-      name: effectiveName,
-      baseUrl: normalizedUrl,
-      chatCompletionsPath: chatPath.trim() || '/chat/completions',
-      allowInsecureHttp,
-    };
-    const issues = validateProviderConfig(draft);
-    if (issues.length > 0) {
-      setFormError(issues.map((issue) => issue.message).join(' '));
-      return false;
-    }
-    if (isCreate && apiKeyInput.trim().length === 0) {
-      setFormError('请填写 API Key。');
-      return false;
-    }
-    if (isCreate) {
-      const createdId = await createProviderAction(
-        {
-          name: draft.name,
-          vendorPreset,
-          baseUrl: draft.baseUrl,
-          chatCompletionsPath: draft.chatCompletionsPath,
-          modelsPath: modelsPath.trim() || '/models',
-          enabled: true,
-          allowInsecureHttp,
-          serviceType,
-          presetKey,
-        },
-        apiKeyInput.trim().length > 0 ? apiKeyInput.trim() : null,
-      );
-      if (createdId === null) {
-        return false;
-      }
-      // 预设模型（含价格）随 Provider 一并导入；用户可再增删改。
-      if (
-        presetKey !== null &&
-        selectedPresetModelIds.length > 0 &&
-        catalogEntry !== null
-      ) {
-        await importCatalogModelsAction(
-          createdId,
-          presetKey,
-          selectedPresetModelIds,
-        );
-      } else if (importedModels.length > 0) {
-        for (const item of importedModels) {
-          await saveModelAction(
-            {
-              providerId: createdId,
-              apiModelId: item.apiModelId,
-              displayName: item.displayName,
-              roleTag: null,
-              enabled: true,
-              contextWindowTokens: item.contextWindowTokens,
-              maxOutputTokens: item.maxOutputTokens,
-              maxTokensField: 'max_tokens',
-              thinkingMode: 'omit',
-              supportsTemperature: true,
-              firstReplyDelayMs: 60000,
-              idleTimeoutMs: 45000,
-            },
-            null,
-          );
-        }
-      }
-      router.replace(`/providers/${createdId}`);
-      return true;
-    }
-
-    const nextKey =
-      apiKeyInput.trim().length === 0 ? null : apiKeyInput.trim();
-    const updateOk = await updateProviderAction(
+    const ok = await saveModelAction(
       {
-        id: routeId,
-        name: draft.name,
-        vendorPreset,
-        baseUrl: draft.baseUrl,
-        chatCompletionsPath: draft.chatCompletionsPath,
-        modelsPath: modelsPath.trim() || '/models',
-        enabled: provider?.enabled ?? true,
-        allowInsecureHttp,
-        serviceType,
+        providerId: routeId,
+        apiModelId: trimmedId,
+        displayName: manualDisplayName.trim() || trimmedId,
+        roleTag: null,
+        enabled: true,
+        contextWindowTokens: 131072,
+        maxOutputTokens: 16384,
+        maxTokensField: 'max_tokens',
+        thinkingMode: 'omit',
+        supportsTemperature: true,
+        firstReplyDelayMs: 60000,
+        idleTimeoutMs: 45000,
       },
-      nextKey,
+      null,
     );
-    return updateOk;
-  };
-
-  const saveModelForm = async () => {
-    setFormError(null);
-    if (!isCreate && provider === undefined) {
-      setFormError('请先保存服务商配置，再添加模型。');
-      return;
-    }
-    if (!isCreate) {
-      // 编辑已有服务商时确保元数据先落库，模型外键才有效。
-      const persisted = await persistProvider();
-      if (!persisted) {
-        return;
-      }
-    }
-    const modelInput = buildModelInput();
-    if (modelInput === null) {
-      return;
-    }
-    if (isCreate) {
-      // 新服务商没有落库 id，模型应先保存服务商。
-      setFormError('新服务商请先点击“保存配置”，再添加模型。');
-      return;
-    }
-    const price =
-      modelForm.inputPrice === '' && modelForm.outputPrice === ''
-        ? null
-        : buildPriceInput();
-    if (price !== null && price.modelId.length === 0 && editingModelId !== null) {
-      price.modelId = editingModelId;
-    }
-    const ok = await saveModelAction(modelInput, price);
     if (ok) {
-      setModelForm(EMPTY_MODEL_FORM);
-      setEditingModelId(null);
-      setModelFormVisible(false);
+      setManualModelId('');
+      setManualDisplayName('');
+      setManualAddOpen(false);
     }
   };
 
-  const runConnectionTest = async (mode: 'models_first' | 'real_chat' = 'models_first') => {
-    setFormError(null);
-    if (isCreate) {
-      setFormError('请先保存配置，再执行连接测试。');
+  const handleToggleModelEnabled = async (model: ModelConfig, next: boolean) => {
+    await saveModelAction(
+      {
+        ...model,
+        enabled: next,
+      },
+      null,
+    );
+  };
+
+  const handleRunTest = async (mode: 'models_first' | 'real_chat') => {
+    form.setFormError(null);
+    if (form.isCreate) {
+      form.setFormError('请先保存配置，再执行连接测试。');
       return;
     }
-    const targetModel = models.find((item) => pricesByModel[item.id] !== null) ?? models[0];
+    const targetModel =
+      models.find((item) => pricesByModel[item.id] !== null) ?? models[0];
     if (mode === 'real_chat' && targetModel === undefined) {
-      setFormError('请先添加一个模型，再执行真实对话探测。');
+      form.setFormError('请先添加一个模型，再执行真实对话探测。');
       return;
     }
-    await persistProvider();
-    await testConnectionAction(routeId, targetModel?.id, { mode });
-  };
-
-  const handleGenerateShareToken = async () => {
-    if (provider === undefined) return;
-    setShareNotice(null);
-    try {
-      let apiKey: string | null = null;
-      if (shareIncludeKey) {
-        if (!isValidSharePin(sharePin)) {
-          setShareNotice('包含 API Key 时，必须设置 4–6 位数字提取码（PIN）。');
-          return;
-        }
-        const keyStore = await getSecureKeyStore();
-        apiKey = await keyStore.readApiKey(provider.id);
-        if (!apiKey || apiKey.trim().length === 0) {
-          setShareNotice('当前尚未保存 API Key，无法导出含密钥的口令。');
-          return;
-        }
-      }
-      const token = encodeProviderShareToken({
-        name: name.trim() || provider.name,
-        apiType: apiProtocol,
-        serviceType,
-        presetKey,
-        baseUrl: normalizeProviderBaseUrl(baseUrl).normalized || provider.baseUrl,
-        chatCompletionsPath: chatPath.trim() || provider.chatCompletionsPath,
-        modelsPath: modelsPath.trim() || provider.modelsPath,
-        models: models.map((m) => ({
-          apiModelId: m.apiModelId,
-          displayName: m.displayName,
-          contextWindowTokens: m.contextWindowTokens,
-          maxOutputTokens: m.maxOutputTokens,
-        })),
-        includeApiKey: shareIncludeKey,
-        apiKey,
-        pin: sharePin,
-      });
-      setShareTokenOut(token);
-      await Clipboard.setStringAsync(token).catch(() => {});
-      setShareNotice(
-        shareIncludeKey
-          ? '已生成并复制加密分享口令（请仅私发并单独告知 PIN）。'
-          : '已生成并复制分享口令（不含 API Key）。',
-      );
-    } catch (err) {
-      setShareNotice(err instanceof Error ? err.message : '生成分享口令失败');
+    const savedId = await form.persistProvider();
+    if (savedId === null) {
+      return;
     }
+    await testConnectionAction(savedId, targetModel?.id, { mode });
   };
 
   const confirmDelete = () => {
-    if (isCreate) {
+    if (form.isCreate) {
       return;
     }
     Alert.alert(
       '删除服务商',
-      `删除 ${name}？模型、价格配置一并删除；对应 API Key 将同步从 ${getSecureStorageName()} 清除。`,
+      `删除 ${form.name || form.provider?.name || '该服务商'}？模型与价格配置一并删除；对应 API Key 将同步从 ${getSecureStorageName()} 清除。`,
       [
         { text: '取消', style: 'cancel' },
         {
@@ -599,535 +233,988 @@ export function ProviderEditScreen() {
     );
   };
 
-  const testBanner = (() => {
-    if (isTesting) {
-      return (
-        <Banner
-          message="正在探测连接（优先请求模型列表，零 Token 消耗）…"
-          title="连接测试中"
-          variant="info"
-        />
-      );
-    }
-    if (lastTest === undefined || lastTest.state === 'running') {
-      return null;
-    }
-    if (lastTest.state === 'success') {
-      const isZeroToken = lastTest.costMicroCny === 0 && lastTest.usage === null;
-      const usageText = isZeroToken
-        ? '模型列表探测通过（零 Token 消耗）。'
-        : lastTest.usage === null
-          ? '供应商未返回 usage，成本按估算入账（estimated）。'
-          : `输入 ${lastTest.usage.inputTokens} / 输出 ${lastTest.usage.outputTokens}${
-              lastTest.usage.cachedInputTokens > 0
-                ? ` / 缓存 ${lastTest.usage.cachedInputTokens}`
-                : ''
-            } tokens（官方 usage）。`;
-      return (
-        <Banner
-          message={
-            isZeroToken
-              ? `连接成功，延迟 ${lastTest.latencyMs}ms。${usageText}`
-              : `连接成功，延迟 ${lastTest.latencyMs}ms，成本 ${formatMicroCny(
-                  lastTest.costMicroCny,
-                )}。${usageText} 计入开发预算。`
-          }
-          title="连接成功"
-          variant="success"
-        />
-      );
-    }
-    return (
-      <Banner
-        message={`${lastTest.message}${
-          lastTest.providerCode !== null ? `（厂商代码：${lastTest.providerCode}）` : ''
-        }${
-          lastTest.httpStatus !== null ? `（HTTP ${lastTest.httpStatus}）` : ''
-        }`}
-        title="连接失败"
-        variant="danger"
-      />
-    );
-  })();
+  const screenTitle = form.isCreate
+    ? '添加服务商'
+    : form.provider?.name ?? '渠道配置';
 
   return (
     <>
-      <Stack.Screen
-        options={{ title: isCreate ? '添加服务商' : provider?.name ?? '编辑服务商' }}
-      />
+      <Stack.Screen options={{ title: screenTitle }} />
       <Screen
-        title={isCreate ? '添加服务商' : provider?.name ?? '编辑服务商'}
-        subtitle="纯手动自定义配置，密钥加密保存在本机钥匙串。"
+        subtitle="黑白极简渠道配置 · 密钥加密保存于本机安全存储"
+        title={screenTitle}
       >
-        {formError !== null ? (
-          <Banner message={formError} title="无法保存" variant="warning" />
-        ) : null}
-        {storeError !== null && formError === null ? (
-          <Banner message={storeError} title="提示" variant="warning" />
-        ) : null}
-
-        <GroupedSection title="服务商信息">
-          <FormTextField
-            label="名称"
-            onChangeText={setName}
-            placeholder="选填，留空将按 Base URL 域名自动生成"
-            value={name}
-          />
-          <View style={styles.segmentWrap}>
-            <Text style={[styles.segmentLabel, { color: theme.colors.textSecondary }]}>
-              API 类型 / 协议
-            </Text>
-            <SegmentedControl
-              onChange={handleSelectProtocol}
-              options={API_PROTOCOL_OPTIONS}
-              value={apiProtocol}
-            />
-          </View>
-          <FormTextField
-            hint={
-              urlNorm.deduplicated
-                ? '已自动去除多余的 /chat/completions 后缀，保存时避免路径重复。'
-                : urlNorm.preserveExact
-                  ? '检测到末尾 #，保存时将保留原地址不自动拼接。'
-                  : undefined
-            }
-            label="Base URL"
-            onChangeText={handleBaseUrlChange}
-            placeholder="必填，https://api.example.com/v1"
-            value={baseUrl}
-          />
-          <Row
-            onPress={() => setShowAdvanced((current) => !current)}
-            title="高级选项（选填）"
-            value={showAdvanced ? '收起' : '展开'}
-          />
-          {showAdvanced ? (
-            <>
-              <View style={styles.segmentWrap}>
-                <Text style={[styles.segmentLabel, { color: theme.colors.textSecondary }]}>
-                  计费类型
-                </Text>
-                <SegmentedControl
-                  onChange={setServiceType}
-                  options={SERVICE_TYPE_OPTIONS}
-                  value={serviceType}
-                />
-              </View>
-              <FormTextField
-                label="Chat Completions 路径"
-                onChangeText={setChatPath}
-                placeholder="/chat/completions"
-                value={chatPath}
-              />
-              <SwitchRow
-                hint="仅限本机开发联调（如本机网关）；正式配置默认拒绝 HTTP。"
-                label="允许 HTTP（非 HTTPS）"
-                onValueChange={setAllowInsecureHttp}
-                value={allowInsecureHttp}
-              />
-            </>
+        <View style={styles.container}>
+          {form.formError !== null ? (
+            <Banner message={form.formError} title="无法保存" variant="warning" />
           ) : null}
-        </GroupedSection>
+          {storeError !== null && form.formError === null ? (
+            <Banner message={storeError} title="提示" variant="warning" />
+          ) : null}
 
-        <GroupedSection
-          footer={
-            provider === undefined
-              ? `密钥在保存配置时写入 ${getSecureStorageFullLabel()}，SQLite 只保存引用。`
-              : `密钥保存在 ${getSecureStorageFullLabel()}。${keyStatus?.saved === true ? `当前：${keyStatus.maskedTail ?? '已保存'}` : '当前尚未保存密钥。'}`
-          }
-          title="API Key"
-        >
-          {keyStatus?.saved === true && !editingApiKey ? (
-            <>
-              <Row
-                onPress={() => setEditingApiKey(true)}
-                title={`已保存（${keyStatus.maskedTail ?? '••••'}）`}
-                value="更换"
+          {/* 卡片 1：连接信息 */}
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: theme.colors.textTertiary }]}>
+              连接信息
+            </Text>
+            <View
+              style={[
+                styles.pill,
+                { backgroundColor: theme.colors.controlBg },
+              ]}
+            >
+              <Text
+                style={[styles.pillText, { color: theme.colors.textSecondary }]}
+              >
+                {serviceTypeLabel(form.serviceType)}
+              </Text>
+            </View>
+          </View>
+
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.cardBorder,
+              },
+            ]}
+          >
+            <FormTextField
+              hint="选填，留空自动取 Base URL 域名"
+              label="名称"
+              onChangeText={form.setName}
+              placeholder="例如：Anthropic Claude"
+              value={form.name}
+            />
+
+            <View
+              style={[
+                styles.blockField,
+                { borderBottomColor: theme.colors.separator },
+              ]}
+            >
+              <View style={styles.labelRow}>
+                <Text
+                  style={[
+                    styles.fieldLabel,
+                    { color: theme.colors.textTertiary },
+                  ]}
+                >
+                  API 类型 / 协议
+                </Text>
+                <Text style={[styles.protoHint, { color: PROVIDER_TEAL }]}>
+                  {form.protocolLockedByUser ? '已手动锁定' : '随预设自动匹配'}
+                </Text>
+              </View>
+              <SegmentedControl
+                onChange={form.handleSelectProtocol}
+                options={API_PROTOCOL_OPTIONS}
+                value={form.apiProtocol}
               />
-            </>
-          ) : (
-            <>
-              <FormTextField
-                hint={
-                  keyStatus?.saved === true
-                    ? '留空表示沿用原密钥，不会清空已保存的 API Key。'
-                    : '保存后只显示脱敏尾部。不会写入 SQLite、状态或日志。'
-                }
-                keyboardType="default"
-                label="API Key"
-                onChangeText={setApiKeyInput}
+            </View>
+
+            <FormTextField
+              hint={
+                form.urlNorm.deduplicated
+                  ? `已检测到重复后缀，保存时自动规范为：${form.urlNorm.normalized}`
+                  : form.urlNorm.preserveExact
+                    ? '检测到末尾 # ：将按原样请求，不自动拼接路径。'
+                    : '末尾加 # 可保留原样；自动规范重复 /chat/completions。'
+              }
+              keyboardType="url"
+              label="Base URL"
+              onChangeText={form.handleBaseUrlChange}
+              placeholder="https://api.example.com/v1"
+              value={form.baseUrl}
+            />
+
+            <View
+              style={[
+                styles.blockField,
+                { borderBottomColor: theme.colors.separator },
+              ]}
+            >
+              <View style={styles.labelRow}>
+                <Text
+                  style={[
+                    styles.fieldLabel,
+                    { color: theme.colors.textTertiary },
+                  ]}
+                >
+                  API Key
+                </Text>
+                <Text
+                  style={[
+                    styles.protoHint,
+                    {
+                      color:
+                        keyStatus?.saved === true
+                          ? PROVIDER_TEAL
+                          : theme.colors.warning,
+                    },
+                  ]}
+                >
+                  {keyStatus?.saved === true
+                    ? `已保存 ${keyStatus.maskedTail ?? '••••'}`
+                    : '未配置'}
+                </Text>
+              </View>
+              <TextInput
+                accessibilityLabel="API Key"
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={form.setApiKeyInput}
                 placeholder={
                   keyStatus?.saved === true
-                    ? '留空沿用原密钥，或粘贴新密钥覆盖'
-                    : '粘贴厂商控制台生成的密钥'
+                    ? '留空沿用已保存密钥，不会清空'
+                    : '粘贴厂商控制台生成的 API Key'
                 }
-                secure
-                value={apiKeyInput}
+                placeholderTextColor={theme.colors.textTertiary}
+                secureTextEntry
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.colors.controlBg,
+                    borderColor: theme.colors.separator,
+                    color: theme.colors.text,
+                  },
+                ]}
+                value={form.apiKeyInput}
               />
-              {keyStatus?.saved === true ? (
-                <Row
-                  onPress={() => {
-                    setEditingApiKey(false);
-                    setApiKeyInput('');
-                  }}
-                  title="取消更换"
-                  value="保留原密钥"
-                />
-              ) : null}
-            </>
-          )}
-        </GroupedSection>
+              <Text
+                style={[styles.hintText, { color: theme.colors.textTertiary }]}
+              >
+                {keyStatus?.saved === true
+                  ? `留空沿用已保存密钥，不会清空 · 加密存于 ${getSecureStorageFullLabel()}`
+                  : `加密存于 ${getSecureStorageFullLabel()}，不会写入数据库或日志。`}
+              </Text>
+            </View>
 
-        {isCreate && catalogEntry !== null && catalogEntry.models.length > 0
-          ? (() => {
-              const toggle = (modelId: string) => {
-                setSelectedPresetModelIds((current) =>
-                  current.includes(modelId)
-                    ? current.filter((item) => item !== modelId)
-                    : [...current, modelId],
-                );
-              };
-              return (
-                <GroupedSection
-                  footer="价格来自目录预设：未核实价格会标注；留空的价格需稍后补填才能发起真实请求。"
-                  title={`预设模型（已选 ${selectedPresetModelIds.length}/${catalogEntry.models.length}）`}
+            <Pressable
+              onPress={() => form.setShowAdvanced((v) => !v)}
+              style={styles.advHeader}
+            >
+              <Text style={[styles.advTitle, { color: theme.colors.text }]}>
+                高级选项（路径 / 计费 / 会话头 / HTTP）
+              </Text>
+              <Text
+                style={[styles.advAction, { color: theme.colors.textSecondary }]}
+              >
+                {form.showAdvanced ? '收起' : '展开 ›'}
+              </Text>
+            </Pressable>
+
+            {form.showAdvanced ? (
+              <View
+                style={[
+                  styles.advBody,
+                  {
+                    backgroundColor: theme.colors.bgSecondary,
+                    borderTopColor: theme.colors.separator,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.blockField,
+                    { borderBottomColor: theme.colors.separator },
+                  ]}
                 >
-                  {catalogEntry.models.map((presetModel) => (
-                    <Row
-                      key={presetModel.modelId}
-                      onPress={() => toggle(presetModel.modelId)}
-                      title={`${presetModel.displayName}`}
-                      value={presetModelPriceLabel(presetModel)}
-                      right={
-                        <Switch
-                          accessibilityLabel={`选择 ${presetModel.displayName}`}
-                          onValueChange={() => toggle(presetModel.modelId)}
-                          value={selectedPresetModelIds.includes(
-                            presetModel.modelId,
-                          )}
-                        />
-                      }
-                    />
-                  ))}
-                </GroupedSection>
-              );
-            })()
-          : null}
-
-        {!isCreate ? (
-          <GroupedSection
-            footer={`共 ${models.length} 个模型；点击已有模型可编辑，或直接点击“+ 添加模型”。`}
-            title={`模型（${models.length}）`}
-          >
-            {models.map((model) => {
-              const price = pricesByModel[model.id] ?? null;
-              return (
-                <Row
-                  key={model.id}
-                  onPress={() => openModelForm(model.id)}
-                  subtitle={formatModelMetaLine(model, price)}
-                  title={`${model.displayName}${price === null ? '' : ''}`}
-                />
-              );
-            })}
-            <Row
-              onPress={() => openModelForm(null)}
-              title="＋ 添加模型"
-              value={modelFormVisible && editingModelId === null ? '已展开' : '手动添加'}
-            />
-          </GroupedSection>
-        ) : null}
-
-        {!isCreate && modelFormVisible ? (
-          <GroupedSection title={editingModelId === null ? '添加模型' : '编辑模型'}>
-            <FormTextField
-              label="Model ID"
-              onChangeText={(value) => setModelForm((form) => ({ ...form, apiModelId: value }))}
-              placeholder="必填，如 gpt-4o / deepseek-chat"
-              value={modelForm.apiModelId}
-            />
-            <FormTextField
-              label="显示名称（选填）"
-              onChangeText={(value) => setModelForm((form) => ({ ...form, displayName: value }))}
-              placeholder="留空默认同 Model ID"
-              value={modelForm.displayName}
-            />
-            <Row
-              onPress={() => setShowModelAdvanced((current) => !current)}
-              title="高级选项（选填）"
-              value={showModelAdvanced ? '收起' : '展开'}
-            />
-            {showModelAdvanced ? (
-              <>
-                <FormTextField
-                  keyboardType="number-pad"
-                  label="上下文窗口（Token）"
-                  onChangeText={(value) => setModelForm((form) => ({ ...form, contextWindowTokens: value }))}
-                  value={modelForm.contextWindowTokens}
-                />
-                <FormTextField
-                  keyboardType="number-pad"
-                  label="最大输出（Token）"
-                  onChangeText={(value) => setModelForm((form) => ({ ...form, maxOutputTokens: value }))}
-                  value={modelForm.maxOutputTokens}
-                />
-                <SwitchRow
-                  hint="停用的模型不会出现在聊天模型选择器里。"
-                  label="启用该模型"
-                  onValueChange={(enabled) =>
-                    setModelForm((form) => ({ ...form, enabled }))
-                  }
-                  value={modelForm.enabled}
-                />
-                <View style={styles.segmentWrap}>
-                  <Text style={[styles.segmentLabel, { color: theme.colors.textSecondary }]}>
-                    价格币种
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      { color: theme.colors.textTertiary, marginBottom: spacing.xs },
+                    ]}
+                  >
+                    计费类型
                   </Text>
                   <SegmentedControl
-                    onChange={(currency) => setModelForm((form) => ({ ...form, currency }))}
-                    options={CURRENCY_OPTIONS}
-                    value={modelForm.currency}
+                    onChange={form.setServiceType}
+                    options={SERVICE_TYPE_OPTIONS}
+                    value={form.serviceType}
                   />
                 </View>
-                <FormTextField
-                  keyboardType="decimal-pad"
-                  label="输入价（原币种 / 百万 token）"
-                  onChangeText={(value) => setModelForm((form) => ({ ...form, inputPrice: value }))}
-                  placeholder="如 2 或 0.27"
-                  value={modelForm.inputPrice}
-                />
-                <FormTextField
-                  keyboardType="decimal-pad"
-                  label="输出价（原币种 / 百万 token）"
-                  onChangeText={(value) => setModelForm((form) => ({ ...form, outputPrice: value }))}
-                  placeholder="如 8 或 1.10"
-                  value={modelForm.outputPrice}
-                />
-                <FormTextField
-                  hint="留空表示未配置缓存价，按输入价保守计费。"
-                  keyboardType="decimal-pad"
-                  label="缓存命中价（可选）"
-                  onChangeText={(value) => setModelForm((form) => ({ ...form, cachePrice: value }))}
-                  value={modelForm.cachePrice}
-                />
-              </>
-            ) : null}
-            <View style={styles.buttonRow}>
-              <Button
-                disabled={isSaving}
-                onPress={() => {
-                  void saveModelForm();
-                }}
-                title={editingModelId === null ? '保存模型' : '保存修改'}
-                variant="secondary"
-              />
-              <Button
-                onPress={() => {
-                  setModelFormVisible(false);
-                  setEditingModelId(null);
-                  setModelForm(EMPTY_MODEL_FORM);
-                }}
-                title="取消"
-                variant="secondary"
-              />
-              {editingModelId !== null ? (
-                <Button
-                  onPress={() => {
-                    void deleteModelAction(routeId, editingModelId).then(() => {
-                      setEditingModelId(null);
-                      setModelForm(EMPTY_MODEL_FORM);
-                      setModelFormVisible(false);
-                    });
-                  }}
-                  title="删除"
-                  variant="danger"
-                />
-              ) : null}
-            </View>
-          </GroupedSection>
-        ) : null}
 
-        {testBanner}
+                <FormTextField
+                  label="Chat Completions 路径"
+                  onChangeText={form.setChatPath}
+                  placeholder="/chat/completions"
+                  value={form.chatPath}
+                />
 
-        <GroupedSection
-          footer={
-            isCreate
-              ? '保存配置后可执行连接测试；优先请求模型列表（零 Token 消耗）。'
-              : `连接状态：${provider?.health.status ?? 'unknown'}${
-                  provider?.health.checkedAt !== null && provider?.health.checkedAt !== undefined
-                    ? ` · 最近测试 ${new Date(provider.health.checkedAt).toLocaleString()}`
-                    : ''
-                }${
-                  provider?.health.latencyMs !== null && provider?.health.latencyMs !== undefined
-                    ? ` · ${provider.health.latencyMs}ms`
-                    : ''
-                }`
-          }
-          title="连接测试"
-        >
-          <View style={styles.buttonRow}>
-            <Button
-              disabled={isTesting || isSaving}
-              onPress={() => {
-                void runConnectionTest('models_first');
-              }}
-              title={isTesting ? '测试中…' : '测试连接（零 Token 优先）'}
-              variant="secondary"
-            />
-            {!isCreate && models.length > 0 ? (
-              <Button
-                disabled={isTesting || isSaving}
-                onPress={() => {
-                  void runConnectionTest('real_chat');
-                }}
-                title="真实对话探测"
-                variant="secondary"
-              />
+                <FormTextField
+                  label="Models 路径"
+                  onChangeText={form.setModelsPath}
+                  placeholder="/models"
+                  value={form.modelsPath}
+                />
+
+                <FormTextField
+                  hint="如 OpenCode Go 的 x-opencode-session（选填）。"
+                  label="会话头透传"
+                  onChangeText={form.setSessionHeader}
+                  placeholder="例如 x-opencode-session"
+                  value={form.sessionHeader}
+                />
+
+                <View style={styles.switchRow}>
+                  <View style={styles.switchTextWrap}>
+                    <Text
+                      style={[styles.switchTitle, { color: theme.colors.text }]}
+                    >
+                      允许 HTTP（非 HTTPS）
+                    </Text>
+                    <Text
+                      style={[
+                        styles.switchSub,
+                        { color: theme.colors.textTertiary },
+                      ]}
+                    >
+                      仅限本机开发网关，正式配置默认拒绝
+                    </Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="允许 HTTP（非 HTTPS）"
+                    onValueChange={form.setAllowInsecureHttp}
+                    thumbColor="#FFFFFF"
+                    trackColor={{ false: '#D1D1D6', true: PROVIDER_TEAL }}
+                    value={form.allowInsecureHttp}
+                  />
+                </View>
+              </View>
             ) : null}
           </View>
-        </GroupedSection>
 
-        {!isCreate && provider !== undefined ? (
-          <GroupedSection
-            footer="默认不包含 API Key；若包含 Key，必须设置 4–6 位数字提取码（PIN）加密。"
-            title="分享口令"
-          >
-            <Row
-              onPress={() => setShareOpen((current) => !current)}
-              title="分享此服务商配置口令"
-              value={shareOpen ? '收起' : '展开'}
-            />
-            {shareOpen ? (
-              <View style={styles.shareBox}>
-                <SwitchRow
-                  hint="默认关闭，仅导出服务商名称、协议、地址与模型列表。"
-                  label="包含 API Key（仅私发）"
-                  onValueChange={(next) => {
-                    setShareIncludeKey(next);
-                    setShareTokenOut('');
-                    setShareNotice(null);
-                  }}
-                  value={shareIncludeKey}
-                />
-                {shareIncludeKey ? (
-                  <>
-                    <Banner
-                      message="安全提醒：包含 API Key 的口令请勿发至公开群聊或截图外传，务必设置 4–6 位提取码加密。"
-                      title="密钥外传风险"
-                      variant="warning"
-                    />
-                    <FormTextField
-                      keyboardType="number-pad"
-                      label="提取码 PIN（4–6 位数字）"
-                      onChangeText={setSharePin}
-                      placeholder="例如 8821"
-                      value={sharePin}
-                    />
-                  </>
-                ) : null}
-                {shareNotice !== null ? (
-                  <Banner message={shareNotice} title="分享提示" variant="info" />
-                ) : null}
-                {shareTokenOut.length > 0 ? (
-                  <TextInput
-                    editable={false}
-                    multiline
-                    selectTextOnFocus
+          {/* 卡片 2：模型列表 */}
+          {form.isCreate &&
+          form.catalogEntry !== null &&
+          form.catalogEntry.models.length > 0 ? (
+            <>
+              <View style={styles.sectionHeader}>
+                <Text
+                  style={[
+                    styles.sectionTitle,
+                    { color: theme.colors.textTertiary },
+                  ]}
+                >
+                  {`预设模型（已选 ${form.selectedPresetModelIds.length}/${form.catalogEntry.models.length}）`}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: theme.colors.card,
+                    borderColor: theme.colors.cardBorder,
+                  },
+                ]}
+              >
+                {form.catalogEntry.models.map((presetModel, index) => {
+                  const selected = form.selectedPresetModelIds.includes(
+                    presetModel.modelId,
+                  );
+                  return (
+                    <Pressable
+                      key={presetModel.modelId}
+                      onPress={() => form.togglePresetModel(presetModel.modelId)}
+                      style={[
+                        styles.modelRow,
+                        index < form.catalogEntry!.models.length - 1 && {
+                          borderBottomColor: theme.colors.separator,
+                          borderBottomWidth: StyleSheet.hairlineWidth,
+                        },
+                      ]}
+                    >
+                      <View style={styles.modelMain}>
+                        <Text
+                          style={[
+                            styles.modelTitle,
+                            { color: theme.colors.text },
+                          ]}
+                        >
+                          {presetModel.displayName}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.modelSub,
+                            { color: theme.colors.textTertiary },
+                          ]}
+                        >
+                          {presetModel.modelId}
+                        </Text>
+                      </View>
+                      <Switch
+                        accessibilityLabel={`选择 ${presetModel.displayName}`}
+                        onValueChange={() =>
+                          form.togglePresetModel(presetModel.modelId)
+                        }
+                        thumbColor="#FFFFFF"
+                        trackColor={{ false: '#D1D1D6', true: PROVIDER_TEAL }}
+                        value={selected}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          ) : null}
+
+          {!form.isCreate ? (
+            <>
+              <View style={styles.sectionHeader}>
+                <Text
+                  style={[
+                    styles.sectionTitle,
+                    { color: theme.colors.textTertiary },
+                  ]}
+                >
+                  {`模型列表（${enabledModelCount} / ${models.length}）`}
+                </Text>
+                <View style={styles.headerActions}>
+                  <Pressable
+                    disabled={fetchingModels}
+                    onPress={() => void handleFetchModels()}
                     style={[
-                      styles.shareOutInput,
+                      styles.smallBtn,
+                      {
+                        backgroundColor: theme.colors.card,
+                        borderColor: theme.colors.cardBorder,
+                      },
+                    ]}
+                    testID="provider-fetch-models-btn"
+                  >
+                    <Text
+                      style={[
+                        styles.smallBtnText,
+                        { color: theme.colors.text },
+                      ]}
+                    >
+                      {fetchingModels ? '获取中…' : '获取模型'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setManualAddOpen((v) => !v)}
+                    style={[
+                      styles.smallBtn,
+                      {
+                        backgroundColor: theme.colors.card,
+                        borderColor: theme.colors.cardBorder,
+                      },
+                    ]}
+                    testID="provider-manual-add-model-btn"
+                  >
+                    <Text
+                      style={[
+                        styles.smallBtnText,
+                        { color: theme.colors.text },
+                      ]}
+                    >
+                      + 手动
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {fetchNotice !== null ? (
+                <Banner message={fetchNotice} title="模型获取" variant="info" />
+              ) : null}
+
+              {manualAddOpen ? (
+                <View
+                  style={[
+                    styles.card,
+                    {
+                      backgroundColor: theme.colors.card,
+                      borderColor: theme.colors.cardBorder,
+                      marginBottom: spacing.sm,
+                    },
+                  ]}
+                >
+                  <FormTextField
+                    label="Model ID"
+                    onChangeText={setManualModelId}
+                    placeholder="必填，如 gpt-4o-mini / deepseek-chat"
+                    value={manualModelId}
+                  />
+                  <FormTextField
+                    label="显示名称（选填）"
+                    onChangeText={setManualDisplayName}
+                    placeholder="留空默认同 Model ID"
+                    value={manualDisplayName}
+                  />
+                  <View style={styles.inlineBtnRow}>
+                    <Button
+                      disabled={isSaving}
+                      onPress={() => void handleManualAddModel()}
+                      style={styles.flexBtn}
+                      title="保存模型"
+                    />
+                    <Button
+                      onPress={() => {
+                        setManualAddOpen(false);
+                        setManualModelId('');
+                        setManualDisplayName('');
+                      }}
+                      style={styles.flexBtn}
+                      title="取消"
+                      variant="secondary"
+                    />
+                  </View>
+                </View>
+              ) : null}
+
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: theme.colors.card,
+                    borderColor: theme.colors.cardBorder,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.searchBox,
+                    { borderBottomColor: theme.colors.separator },
+                  ]}
+                >
+                  <TextInput
+                    onChangeText={setModelSearch}
+                    placeholder="筛选模型 ID 或名称..."
+                    placeholderTextColor={theme.colors.textTertiary}
+                    style={[
+                      styles.searchInput,
                       {
                         backgroundColor: theme.colors.controlBg,
-                        borderColor: theme.colors.separator,
                         color: theme.colors.text,
                       },
                     ]}
-                    value={shareTokenOut}
+                    value={modelSearch}
                   />
-                ) : null}
-                <Button
-                  onPress={() => {
-                    void handleGenerateShareToken();
-                  }}
-                  title="生成并复制口令"
-                  variant="secondary"
-                />
+                </View>
+
+                {filteredModels.length === 0 ? (
+                  <View style={styles.emptyModels}>
+                    <Text
+                      style={[
+                        styles.emptyModelsText,
+                        { color: theme.colors.textTertiary },
+                      ]}
+                    >
+                      暂无匹配模型，点击右上角「获取模型」或「+ 手动」添加。
+                    </Text>
+                  </View>
+                ) : (
+                  filteredModels.map((model, index) => {
+                    const tiers = extractModelReasoningTiers(model);
+                    return (
+                      <Pressable
+                        key={model.id}
+                        onPress={() => setTuningModel(model)}
+                        style={[
+                          styles.modelRow,
+                          index < filteredModels.length - 1 && {
+                            borderBottomColor: theme.colors.separator,
+                            borderBottomWidth: StyleSheet.hairlineWidth,
+                          },
+                        ]}
+                        testID={`provider-model-row-${model.apiModelId}`}
+                      >
+                        <View style={styles.modelMain}>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.modelTitle,
+                              { color: theme.colors.text },
+                            ]}
+                          >
+                            {model.displayName}
+                          </Text>
+                          <View style={styles.tagRow}>
+                            <View
+                              style={[
+                                styles.tag,
+                                { backgroundColor: theme.colors.controlBg },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.tagText,
+                                  { color: theme.colors.textSecondary },
+                                ]}
+                              >
+                                {formatTokenCountShort(model.contextWindowTokens)}
+                              </Text>
+                            </View>
+                            {model.supportsImages ? (
+                              <View
+                                style={[
+                                  styles.tag,
+                                  { backgroundColor: theme.colors.controlBg },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.tagText,
+                                    { color: theme.colors.textSecondary },
+                                  ]}
+                                >
+                                  识图
+                                </Text>
+                              </View>
+                            ) : null}
+                            {tiers.length > 0 ? (
+                              <View
+                                style={[
+                                  styles.tag,
+                                  { backgroundColor: PROVIDER_TEAL_SOFT },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.tagText,
+                                    { color: PROVIDER_TEAL },
+                                  ]}
+                                >
+                                  {`思考(${tiers.length}档)`}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                        </View>
+
+                        <View style={styles.modelRight}>
+                          <Switch
+                            accessibilityLabel={`启用 ${model.displayName}`}
+                            onValueChange={(next) =>
+                              void handleToggleModelEnabled(model, next)
+                            }
+                            thumbColor="#FFFFFF"
+                            trackColor={{ false: '#D1D1D6', true: PROVIDER_TEAL }}
+                            value={model.enabled}
+                          />
+                          <Text
+                            style={[
+                              styles.chev,
+                              { color: theme.colors.textTertiary },
+                            ]}
+                          >
+                            ›
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })
+                )}
+              </View>
+              <Text
+                style={[styles.hintText, { color: theme.colors.textTertiary }]}
+              >
+                点击任意模型行，可微调显示名、上下文长度、识图能力与思考档位。
+              </Text>
+            </>
+          ) : null}
+
+          {/* 卡片 3：测试与分享 */}
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: theme.colors.textTertiary }]}>
+              连接测试与分享
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.card,
+              styles.cardPad,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.cardBorder,
+              },
+            ]}
+          >
+            <View style={styles.inlineBtnRowNoPad}>
+              <Pressable
+                disabled={isTesting || isSaving}
+                onPress={() => void handleRunTest('models_first')}
+                style={[
+                  styles.tealBtn,
+                  (isTesting || isSaving) && { opacity: 0.6 },
+                ]}
+                testID="provider-test-zero-token-btn"
+              >
+                <Text style={styles.tealBtnText}>
+                  {isTesting ? '探测中…' : '测试连接（零 Token）'}
+                </Text>
+              </Pressable>
+
+              {!form.isCreate && form.provider !== undefined ? (
+                <Pressable
+                  onPress={() => setShareOpen(true)}
+                  style={[
+                    styles.outlineBtn,
+                    {
+                      backgroundColor: theme.colors.card,
+                      borderColor: theme.colors.cardBorder,
+                    },
+                  ]}
+                  testID="provider-share-btn"
+                >
+                  <Text
+                    style={[
+                      styles.outlineBtnText,
+                      { color: theme.colors.text },
+                    ]}
+                  >
+                    分享口令
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {lastTest !== undefined && lastTest.state !== 'running' ? (
+              <View
+                style={[
+                  styles.testResultBox,
+                  {
+                    backgroundColor:
+                      lastTest.state === 'success'
+                        ? PROVIDER_TEAL_SOFT
+                        : theme.colors.bgSecondary,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.testResultTitle,
+                    {
+                      color:
+                        lastTest.state === 'success'
+                          ? PROVIDER_TEAL
+                          : theme.colors.danger,
+                    },
+                  ]}
+                >
+                  {lastTest.state === 'success'
+                    ? lastTest.costMicroCny === 0 && lastTest.usage === null
+                      ? `✓ 连接正常（/models · ${lastTest.latencyMs}ms · 消耗 0 Token）`
+                      : `✓ 真实探测完成（${lastTest.latencyMs}ms · ${formatMicroCny(lastTest.costMicroCny)}）`
+                    : `✕ 连接失败：${lastTest.message}`}
+                </Text>
               </View>
             ) : null}
-          </GroupedSection>
-        ) : null}
 
-        <GroupedSection title="维护">
-          {!isCreate && provider !== undefined ? (
-            <Row
-              title="设为默认服务商"
-              onPress={() => {
-                void setDefaultProviderAction(
-                  defaultProviderId === provider.id ? null : provider.id,
-                );
-              }}
-              value={defaultProviderId === provider.id ? '当前默认（点击取消）' : '设为默认'}
-            />
-          ) : null}
-          <Button
-            onPress={() => {
-              void persistProvider();
-            }}
-            style={styles.saveButton}
-            title={isCreate ? '保存配置' : '保存修改'}
-          />
-          {!isCreate ? (
+            <View style={styles.probeRow}>
+              <Text
+                style={[styles.probeHint, { color: theme.colors.textTertiary }]}
+              >
+                优先调用 /models 接口，不消耗预算
+              </Text>
+              {!form.isCreate && models.length > 0 ? (
+                <Pressable
+                  disabled={isTesting || isSaving}
+                  onPress={() => void handleRunTest('real_chat')}
+                >
+                  <Text
+                    style={[
+                      styles.probeLink,
+                      { color: theme.colors.textSecondary },
+                    ]}
+                  >
+                    真实对话探测 ›
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+
+          <View style={styles.footerActions}>
             <Button
-              onPress={confirmDelete}
-              style={styles.saveButton}
-              title="删除服务商"
-              variant="danger"
+              disabled={isSaving}
+              onPress={() => {
+                void form.persistProvider();
+              }}
+              title={form.isCreate ? '保存配置' : '保存修改'}
             />
-          ) : null}
-        </GroupedSection>
+            {!form.isCreate ? (
+              <Button
+                onPress={confirmDelete}
+                title="删除服务商"
+                variant="danger"
+              />
+            ) : null}
+          </View>
+        </View>
       </Screen>
+
+      <ModelTuneSheet
+        model={tuningModel}
+        onClose={() => setTuningModel(null)}
+        onDelete={(target) => {
+          setTuningModel(null);
+          void deleteModelAction(routeId, target.id);
+        }}
+        onSave={async (updated) => {
+          const ok = await saveModelAction(updated, null);
+          return ok;
+        }}
+        visible={tuningModel !== null}
+      />
+
+      <ShareExportSheet
+        apiProtocol={form.apiProtocol}
+        baseUrl={form.baseUrl}
+        chatPath={form.chatPath}
+        models={models}
+        modelsPath={form.modelsPath}
+        onClose={() => setShareOpen(false)}
+        presetKey={form.presetKey}
+        provider={form.provider ?? null}
+        providerName={form.name}
+        serviceType={form.serviceType}
+        visible={shareOpen}
+      />
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  segmentWrap: {
+  container: {
+    gap: spacing.sm,
+    paddingBottom: spacing.xxl,
+    paddingHorizontal: spacing.lg,
+  },
+  sectionHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: spacing.xs,
+    paddingHorizontal: spacing.xs,
+  },
+  sectionTitle: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  pill: {
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  pillText: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  card: {
+    borderRadius: radii.medium,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  cardPad: {
+    padding: spacing.md,
+  },
+  blockField: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: spacing.xs,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.md,
   },
-  segmentLabel: {
-    ...typography.footnote,
+  labelRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  fieldLabel: {
+    ...typography.caption,
+    fontWeight: '600',
     textTransform: 'uppercase',
   },
-  rowHint: {
+  protoHint: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  input: {
+    borderRadius: radii.small,
+    borderWidth: StyleSheet.hairlineWidth,
+    fontSize: 14,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  hintText: {
+    ...typography.caption,
+    paddingHorizontal: spacing.xs,
+  },
+  advHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  advTitle: {
+    ...typography.footnote,
+    fontWeight: '600',
+  },
+  advAction: {
     ...typography.footnote,
   },
-  recognitionBlock: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+  advBody: {
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  buttonRow: {
+  switchRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  switchTextWrap: {
+    flex: 1,
+    marginRight: spacing.md,
+  },
+  switchTitle: {
+    ...typography.footnote,
+    fontWeight: '600',
+  },
+  switchSub: {
+    ...typography.caption,
+    marginTop: 2,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  smallBtn: {
+    borderRadius: 9,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  smallBtnText: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  inlineBtnRow: {
     flexDirection: 'row',
     gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    padding: spacing.md,
   },
-  saveButton: {
-    marginHorizontal: spacing.lg,
-    marginVertical: spacing.xs,
-  },
-  shareBox: {
+  inlineBtnRowNoPad: {
+    flexDirection: 'row',
     gap: spacing.sm,
+  },
+  flexBtn: {
+    flex: 1,
+  },
+  searchBox: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    padding: spacing.sm,
+  },
+  searchInput: {
+    borderRadius: radii.small,
+    fontSize: 13,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 7,
+  },
+  emptyModels: {
+    padding: spacing.lg,
+  },
+  emptyModelsText: {
+    ...typography.footnote,
+    textAlign: 'center',
+  },
+  modelRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  modelMain: {
+    flex: 1,
+    marginRight: spacing.sm,
+    minWidth: 0,
+  },
+  modelTitle: {
+    ...typography.subheadline,
+    fontWeight: '600',
+  },
+  modelSub: {
+    ...typography.caption,
+    marginTop: 2,
+  },
+  tagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+    marginTop: 5,
+  },
+  tag: {
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  tagText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+  },
+  modelRight: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  chev: {
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  tealBtn: {
+    alignItems: 'center',
+    backgroundColor: PROVIDER_TEAL,
+    borderRadius: radii.small,
+    flex: 1.4,
+    justifyContent: 'center',
+    paddingVertical: 11,
+  },
+  tealBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  outlineBtn: {
+    alignItems: 'center',
+    borderRadius: radii.small,
+    borderWidth: 1,
+    flex: 1,
+    justifyContent: 'center',
+    paddingVertical: 11,
+  },
+  outlineBtnText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  testResultBox: {
+    borderRadius: radii.small,
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  shareOutInput: {
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    fontFamily: 'monospace',
-    fontSize: 11,
-    minHeight: 64,
-    padding: spacing.sm,
-    textAlignVertical: 'top',
+  testResultTitle: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  probeRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: spacing.sm,
+  },
+  probeHint: {
+    ...typography.caption,
+  },
+  probeLink: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  footerActions: {
+    gap: spacing.sm,
+    marginTop: spacing.xs,
   },
 });
