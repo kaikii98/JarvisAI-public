@@ -127,4 +127,74 @@ describe('L3 单模型微调与推理条联动', () => {
     expect(bar.getByTestId('reasoning-option-medium')).toBeTruthy();
     expect(bar.getByTestId('reasoning-option-high')).toBeTruthy();
   });
+
+  it('supports editing model ID, blocks empty/duplicate IDs, and triggers remove callback', async () => {
+    const provider = await repository.createProvider({
+      name: 'Preset Provider',
+      vendorPreset: 'openai',
+      baseUrl: 'https://api.example.com/v1',
+      chatCompletionsPath: '/chat/completions',
+      modelsPath: '/models',
+      enabled: true,
+      allowInsecureHttp: false,
+    });
+    const model = await repository.createModel({
+      providerId: provider.id,
+      apiModelId: 'old-preset-id',
+      displayName: 'Old Preset',
+      roleTag: null,
+      enabled: true,
+      contextWindowTokens: 131072,
+      maxOutputTokens: 16384,
+      maxTokensField: 'max_tokens',
+      thinkingMode: 'omit',
+      supportsTemperature: true,
+      firstReplyDelayMs: 60000,
+      idleTimeoutMs: 45000,
+    });
+    await useProviderStore.getState().hydrate(true);
+
+    const onSave = jest.fn(async (updated: ModelConfig) =>
+      useProviderStore.getState().saveModel(updated, null),
+    );
+    const onDelete = jest.fn();
+
+    const view = await render(
+      <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
+        <ModelTuneSheet
+          existingModelIds={['old-preset-id', 'taken-model-id']}
+          model={model}
+          onClose={jest.fn()}
+          onDelete={onDelete}
+          onSave={onSave}
+          visible
+        />
+      </SafeAreaProvider>,
+    );
+
+    // 1) 空模型 ID 被拦截
+    await fireEvent.changeText(view.getByTestId('tune-model-id-input'), '   ');
+    expect(view.getByTestId('tune-model-id-error')).toBeTruthy();
+    expect(view.getByTestId('tune-save-model-btn').props.accessibilityState?.disabled).toBe(true);
+
+    // 2) 与已有其他模型 ID 重复被拦截
+    await fireEvent.changeText(view.getByTestId('tune-model-id-input'), 'taken-model-id');
+    expect(view.getByTestId('tune-model-id-error')).toBeTruthy();
+    expect(view.getByTestId('tune-save-model-btn').props.accessibilityState?.disabled).toBe(true);
+
+    // 3) 修改为新合法 ID 并保存持久化
+    await fireEvent.changeText(view.getByTestId('tune-model-id-input'), '  new-model-id  ');
+    expect(view.queryByTestId('tune-model-id-error')).toBeNull();
+    await fireEvent.press(view.getByTestId('tune-save-model-btn'));
+
+    await waitFor(async () => {
+      expect(onSave).toHaveBeenCalledTimes(1);
+      const reloaded = await repository.getModel(model.id);
+      expect(reloaded?.apiModelId).toBe('new-model-id');
+    });
+
+    // 4) 点击「移除该模型」触发删除回调
+    await fireEvent.press(view.getByTestId('tune-delete-model-btn'));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
 });

@@ -30,7 +30,11 @@ import {
   PROVIDER_TEAL_SOFT,
 } from './ModelTuneSheet';
 import { ShareExportSheet } from './ProviderShareSheets';
-import { type ApiProtocol, useProviderForm } from './useProviderForm';
+import {
+  type ApiProtocol,
+  parseBatchModelIds,
+  useProviderForm,
+} from './useProviderForm';
 
 const API_PROTOCOL_OPTIONS: readonly SegmentedControlOption<ApiProtocol>[] = [
   { value: 'openai', label: 'OpenAI 兼容' },
@@ -99,24 +103,32 @@ export function ProviderEditScreen() {
   const [manualAddOpen, setManualAddOpen] = useState(false);
   const [manualModelId, setManualModelId] = useState('');
   const [manualDisplayName, setManualDisplayName] = useState('');
+  const [manualAddNotice, setManualAddNotice] = useState<string | null>(null);
   const [tuningModel, setTuningModel] = useState<ModelConfig | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+
+  const displayedSourceModels = form.isCreate ? form.draftPresetModels : models;
 
   const filteredModels = useMemo(() => {
     const q = modelSearch.trim().toLowerCase();
     if (q.length === 0) {
-      return models;
+      return displayedSourceModels;
     }
-    return models.filter(
+    return displayedSourceModels.filter(
       (m) =>
         m.displayName.toLowerCase().includes(q) ||
         m.apiModelId.toLowerCase().includes(q),
     );
-  }, [models, modelSearch]);
+  }, [displayedSourceModels, modelSearch]);
 
   const enabledModelCount = useMemo(
-    () => models.filter((m) => m.enabled).length,
-    [models],
+    () => displayedSourceModels.filter((m) => m.enabled).length,
+    [displayedSourceModels],
+  );
+
+  const parsedManualBatchIds = useMemo(
+    () => parseBatchModelIds(manualModelId),
+    [manualModelId],
   );
 
   const handleFetchModels = async () => {
@@ -142,47 +154,91 @@ export function ProviderEditScreen() {
     setFetchingModels(false);
     setFetchNotice(
       added > 0
-        ? `已通过 /models 拉取并新增 ${added} 个模型（零 Token 消耗）。`
-        : `已校验 /models（共 ${res.modelIds.length} 个模型，均已存在）。`,
+        ? `已通过 /models 拉取并新增 ${added} 个模型（保留已有微调配置，零 Token 消耗）。`
+        : `已校验 /models（共 ${res.modelIds.length} 个模型，均已存在；已有微调配置已保留）。`,
     );
   };
 
   const handleManualAddModel = async () => {
     form.setFormError(null);
-    const trimmedId = manualModelId.trim();
-    if (trimmedId.length === 0) {
-      form.setFormError('请填写 Model ID。');
+    setManualAddNotice(null);
+    const parsedIds = parseBatchModelIds(manualModelId);
+    if (parsedIds.length === 0) {
+      form.setFormError('请填写至少一个 Model ID。');
       return;
     }
+
+    // 创建态：直接添加到预设草稿列表，随保存配置一并落库
     if (form.isCreate) {
-      form.setFormError('新服务商请先点击“保存配置”，再添加模型。');
-      return;
-    }
-    const ok = await saveModelAction(
-      {
-        providerId: routeId,
-        apiModelId: trimmedId,
-        displayName: manualDisplayName.trim() || trimmedId,
-        roleTag: null,
-        enabled: true,
-        contextWindowTokens: 131072,
-        maxOutputTokens: 16384,
-        maxTokensField: 'max_tokens',
-        thinkingMode: 'omit',
-        supportsTemperature: true,
-        firstReplyDelayMs: 60000,
-        idleTimeoutMs: 45000,
-      },
-      null,
-    );
-    if (ok) {
+      const added = form.addDraftPresetModels(
+        manualModelId,
+        parsedIds.length === 1 ? manualDisplayName : undefined,
+      );
       setManualModelId('');
       setManualDisplayName('');
       setManualAddOpen(false);
+      if (added > 0) {
+        setManualAddNotice(
+          added === 1 ? '已添加到草稿列表。' : `已批量添加 ${added} 个模型到草稿列表。`,
+        );
+      } else {
+        setManualAddNotice('输入的模型 ID 已全部存在，未重复添加。');
+      }
+      return;
+    }
+
+    // 编辑态：去重后逐个持久化到 SQLite，默认勾选启用
+    const existingIds = new Set(models.map((m) => m.apiModelId.trim()));
+    const toCreate = parsedIds.filter((id) => !existingIds.has(id));
+    if (toCreate.length === 0) {
+      setManualAddNotice('输入的模型 ID 已全部存在，未重复添加。');
+      return;
+    }
+
+    let createdCount = 0;
+    for (const modelId of toCreate) {
+      const ok = await saveModelAction(
+        {
+          providerId: routeId,
+          apiModelId: modelId,
+          displayName:
+            parsedIds.length === 1 && manualDisplayName.trim().length > 0
+              ? manualDisplayName.trim()
+              : modelId,
+          roleTag: null,
+          enabled: true,
+          contextWindowTokens: 131072,
+          maxOutputTokens: 16384,
+          maxTokensField: 'max_tokens',
+          thinkingMode: 'omit',
+          supportsTemperature: true,
+          firstReplyDelayMs: 60000,
+          idleTimeoutMs: 45000,
+        },
+        null,
+      );
+      if (ok) {
+        createdCount += 1;
+      }
+    }
+
+    if (createdCount > 0) {
+      setManualModelId('');
+      setManualDisplayName('');
+      setManualAddOpen(false);
+      setManualAddNotice(
+        createdCount === 1
+          ? '已添加模型并默认启用。'
+          : `已批量添加 ${createdCount} 个模型并默认启用。`,
+      );
     }
   };
 
   const handleToggleModelEnabled = async (model: ModelConfig, next: boolean) => {
+    if (form.isCreate) {
+      form.togglePresetModel(model.id);
+      return;
+    }
     await saveModelAction(
       {
         ...model,
@@ -236,6 +292,10 @@ export function ProviderEditScreen() {
   const screenTitle = form.isCreate
     ? '添加服务商'
     : form.provider?.name ?? '渠道配置';
+
+  const modelSectionTitle = form.isCreate && form.catalogEntry !== null
+    ? `预设模型（已选 ${enabledModelCount}/${displayedSourceModels.length}）`
+    : `模型列表（${enabledModelCount} / ${displayedSourceModels.length}）`;
 
   return (
     <>
@@ -486,335 +546,339 @@ export function ProviderEditScreen() {
             ) : null}
           </View>
 
-          {/* 卡片 2：模型列表 */}
-          {form.isCreate &&
-          form.catalogEntry !== null &&
-          form.catalogEntry.models.length > 0 ? (
-            <>
-              <View style={styles.sectionHeader}>
-                <Text
+          {/* 卡片 2：模型列表（新建预设态与编辑态均支持改 ID、删旧预设、单个/批量手动添加） */}
+          <View style={styles.sectionHeader}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: theme.colors.textTertiary },
+              ]}
+            >
+              {modelSectionTitle}
+            </Text>
+            <View style={styles.headerActions}>
+              {!form.isCreate ? (
+                <Pressable
+                  disabled={fetchingModels}
+                  onPress={() => void handleFetchModels()}
                   style={[
-                    styles.sectionTitle,
-                    { color: theme.colors.textTertiary },
-                  ]}
-                >
-                  {`预设模型（已选 ${form.selectedPresetModelIds.length}/${form.catalogEntry.models.length}）`}
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.card,
-                  {
-                    backgroundColor: theme.colors.card,
-                    borderColor: theme.colors.cardBorder,
-                  },
-                ]}
-              >
-                {form.catalogEntry.models.map((presetModel, index) => {
-                  const selected = form.selectedPresetModelIds.includes(
-                    presetModel.modelId,
-                  );
-                  return (
-                    <Pressable
-                      key={presetModel.modelId}
-                      onPress={() => form.togglePresetModel(presetModel.modelId)}
-                      style={[
-                        styles.modelRow,
-                        index < form.catalogEntry!.models.length - 1 && {
-                          borderBottomColor: theme.colors.separator,
-                          borderBottomWidth: StyleSheet.hairlineWidth,
-                        },
-                      ]}
-                    >
-                      <View style={styles.modelMain}>
-                        <Text
-                          style={[
-                            styles.modelTitle,
-                            { color: theme.colors.text },
-                          ]}
-                        >
-                          {presetModel.displayName}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.modelSub,
-                            { color: theme.colors.textTertiary },
-                          ]}
-                        >
-                          {presetModel.modelId}
-                        </Text>
-                      </View>
-                      <Switch
-                        accessibilityLabel={`选择 ${presetModel.displayName}`}
-                        onValueChange={() =>
-                          form.togglePresetModel(presetModel.modelId)
-                        }
-                        thumbColor="#FFFFFF"
-                        trackColor={{ false: '#D1D1D6', true: PROVIDER_TEAL }}
-                        value={selected}
-                      />
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </>
-          ) : null}
-
-          {!form.isCreate ? (
-            <>
-              <View style={styles.sectionHeader}>
-                <Text
-                  style={[
-                    styles.sectionTitle,
-                    { color: theme.colors.textTertiary },
-                  ]}
-                >
-                  {`模型列表（${enabledModelCount} / ${models.length}）`}
-                </Text>
-                <View style={styles.headerActions}>
-                  <Pressable
-                    disabled={fetchingModels}
-                    onPress={() => void handleFetchModels()}
-                    style={[
-                      styles.smallBtn,
-                      {
-                        backgroundColor: theme.colors.card,
-                        borderColor: theme.colors.cardBorder,
-                      },
-                    ]}
-                    testID="provider-fetch-models-btn"
-                  >
-                    <Text
-                      style={[
-                        styles.smallBtnText,
-                        { color: theme.colors.text },
-                      ]}
-                    >
-                      {fetchingModels ? '获取中…' : '获取模型'}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setManualAddOpen((v) => !v)}
-                    style={[
-                      styles.smallBtn,
-                      {
-                        backgroundColor: theme.colors.card,
-                        borderColor: theme.colors.cardBorder,
-                      },
-                    ]}
-                    testID="provider-manual-add-model-btn"
-                  >
-                    <Text
-                      style={[
-                        styles.smallBtnText,
-                        { color: theme.colors.text },
-                      ]}
-                    >
-                      + 手动
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-
-              {fetchNotice !== null ? (
-                <Banner message={fetchNotice} title="模型获取" variant="info" />
-              ) : null}
-
-              {manualAddOpen ? (
-                <View
-                  style={[
-                    styles.card,
+                    styles.smallBtn,
                     {
                       backgroundColor: theme.colors.card,
                       borderColor: theme.colors.cardBorder,
-                      marginBottom: spacing.sm,
                     },
                   ]}
+                  testID="provider-fetch-models-btn"
                 >
-                  <FormTextField
-                    label="Model ID"
-                    onChangeText={setManualModelId}
-                    placeholder="必填，如 gpt-4o-mini / deepseek-chat"
-                    value={manualModelId}
-                  />
-                  <FormTextField
-                    label="显示名称（选填）"
-                    onChangeText={setManualDisplayName}
-                    placeholder="留空默认同 Model ID"
-                    value={manualDisplayName}
-                  />
-                  <View style={styles.inlineBtnRow}>
-                    <Button
-                      disabled={isSaving}
-                      onPress={() => void handleManualAddModel()}
-                      style={styles.flexBtn}
-                      title="保存模型"
-                    />
-                    <Button
-                      onPress={() => {
-                        setManualAddOpen(false);
-                        setManualModelId('');
-                        setManualDisplayName('');
-                      }}
-                      style={styles.flexBtn}
-                      title="取消"
-                      variant="secondary"
-                    />
-                  </View>
-                </View>
+                  <Text
+                    style={[
+                      styles.smallBtnText,
+                      { color: theme.colors.text },
+                    ]}
+                  >
+                    {fetchingModels ? '获取中…' : '获取模型'}
+                  </Text>
+                </Pressable>
               ) : null}
-
-              <View
+              <Pressable
+                onPress={() => {
+                  setManualAddOpen((v) => !v);
+                  setManualAddNotice(null);
+                }}
                 style={[
-                  styles.card,
+                  styles.smallBtn,
                   {
                     backgroundColor: theme.colors.card,
                     borderColor: theme.colors.cardBorder,
                   },
                 ]}
+                testID="provider-manual-add-model-btn"
               >
-                <View
+                <Text
                   style={[
-                    styles.searchBox,
-                    { borderBottomColor: theme.colors.separator },
+                    styles.smallBtnText,
+                    { color: theme.colors.text },
                   ]}
                 >
-                  <TextInput
-                    onChangeText={setModelSearch}
-                    placeholder="筛选模型 ID 或名称..."
-                    placeholderTextColor={theme.colors.textTertiary}
+                  + 手动
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {fetchNotice !== null ? (
+            <Banner message={fetchNotice} title="模型获取" variant="info" />
+          ) : null}
+          {manualAddNotice !== null ? (
+            <Banner message={manualAddNotice} title="手动添加" variant="success" />
+          ) : null}
+
+          {manualAddOpen ? (
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: theme.colors.card,
+                  borderColor: theme.colors.cardBorder,
+                  marginBottom: spacing.sm,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.blockField,
+                  { borderBottomColor: theme.colors.separator },
+                ]}
+              >
+                <View style={styles.labelRow}>
+                  <Text
                     style={[
-                      styles.searchInput,
-                      {
-                        backgroundColor: theme.colors.controlBg,
-                        color: theme.colors.text,
+                      styles.fieldLabel,
+                      { color: theme.colors.textTertiary },
+                    ]}
+                  >
+                    Model ID
+                  </Text>
+                  {parsedManualBatchIds.length > 1 ? (
+                    <Text style={[styles.protoHint, { color: PROVIDER_TEAL }]}>
+                      {`识别到 ${parsedManualBatchIds.length} 个模型`}
+                    </Text>
+                  ) : null}
+                </View>
+                <TextInput
+                  accessibilityLabel="Model ID"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  multiline
+                  onChangeText={setManualModelId}
+                  placeholder="单个 Model ID，或用逗号/换行批量粘贴多个 ID"
+                  placeholderTextColor={theme.colors.textTertiary}
+                  style={[
+                    styles.input,
+                    styles.batchInput,
+                    {
+                      backgroundColor: theme.colors.controlBg,
+                      borderColor: theme.colors.separator,
+                      color: theme.colors.text,
+                    },
+                  ]}
+                  testID="provider-manual-model-id-input"
+                  value={manualModelId}
+                />
+                <Text
+                  style={[
+                    styles.hintText,
+                    { color: theme.colors.textTertiary, paddingHorizontal: 0 },
+                  ]}
+                >
+                  支持逗号或换行批量粘贴（自动去空、去重并默认启用）。
+                </Text>
+              </View>
+
+              {parsedManualBatchIds.length <= 1 ? (
+                <FormTextField
+                  label="显示名称（选填）"
+                  onChangeText={setManualDisplayName}
+                  placeholder="留空默认同 Model ID"
+                  value={manualDisplayName}
+                />
+              ) : null}
+
+              <View style={styles.inlineBtnRow}>
+                <Button
+                  disabled={isSaving}
+                  onPress={() => void handleManualAddModel()}
+                  style={styles.flexBtn}
+                  testID="provider-manual-save-model-btn"
+                  title={
+                    parsedManualBatchIds.length > 1
+                      ? `批量添加 (${parsedManualBatchIds.length})`
+                      : '保存模型'
+                  }
+                />
+                <Button
+                  onPress={() => {
+                    setManualAddOpen(false);
+                    setManualModelId('');
+                    setManualDisplayName('');
+                  }}
+                  style={styles.flexBtn}
+                  title="取消"
+                  variant="secondary"
+                />
+              </View>
+            </View>
+          ) : null}
+
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.cardBorder,
+              },
+            ]}
+          >
+            {displayedSourceModels.length > 3 || modelSearch.length > 0 ? (
+              <View
+                style={[
+                  styles.searchBox,
+                  { borderBottomColor: theme.colors.separator },
+                ]}
+              >
+                <TextInput
+                  onChangeText={setModelSearch}
+                  placeholder="筛选模型 ID 或名称..."
+                  placeholderTextColor={theme.colors.textTertiary}
+                  style={[
+                    styles.searchInput,
+                    {
+                      backgroundColor: theme.colors.controlBg,
+                      color: theme.colors.text,
+                    },
+                  ]}
+                  value={modelSearch}
+                />
+              </View>
+            ) : null}
+
+            {filteredModels.length === 0 ? (
+              <View style={styles.emptyModels}>
+                <Text
+                  style={[
+                    styles.emptyModelsText,
+                    { color: theme.colors.textTertiary },
+                  ]}
+                >
+                  {form.isCreate
+                    ? '暂无模型，点击右上角「+ 手动」可单个或批量添加。'
+                    : '暂无匹配模型，点击右上角「获取模型」或「+ 手动」添加。'}
+                </Text>
+              </View>
+            ) : (
+              filteredModels.map((model, index) => {
+                const tiers = extractModelReasoningTiers(model);
+                const showSeparateId = model.displayName !== model.apiModelId;
+                return (
+                  <Pressable
+                    key={model.id}
+                    onPress={() => setTuningModel(model)}
+                    style={[
+                      styles.modelRow,
+                      index < filteredModels.length - 1 && {
+                        borderBottomColor: theme.colors.separator,
+                        borderBottomWidth: StyleSheet.hairlineWidth,
                       },
                     ]}
-                    value={modelSearch}
-                  />
-                </View>
-
-                {filteredModels.length === 0 ? (
-                  <View style={styles.emptyModels}>
-                    <Text
-                      style={[
-                        styles.emptyModelsText,
-                        { color: theme.colors.textTertiary },
-                      ]}
-                    >
-                      暂无匹配模型，点击右上角「获取模型」或「+ 手动」添加。
-                    </Text>
-                  </View>
-                ) : (
-                  filteredModels.map((model, index) => {
-                    const tiers = extractModelReasoningTiers(model);
-                    return (
-                      <Pressable
-                        key={model.id}
-                        onPress={() => setTuningModel(model)}
+                    testID={`provider-model-row-${model.apiModelId}`}
+                  >
+                    <View style={styles.modelMain}>
+                      <Text
+                        numberOfLines={1}
                         style={[
-                          styles.modelRow,
-                          index < filteredModels.length - 1 && {
-                            borderBottomColor: theme.colors.separator,
-                            borderBottomWidth: StyleSheet.hairlineWidth,
-                          },
+                          styles.modelTitle,
+                          { color: theme.colors.text },
                         ]}
-                        testID={`provider-model-row-${model.apiModelId}`}
                       >
-                        <View style={styles.modelMain}>
+                        {model.displayName}
+                      </Text>
+                      {showSeparateId ? (
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.modelIdSub,
+                            { color: theme.colors.textTertiary },
+                          ]}
+                        >
+                          {model.apiModelId}
+                        </Text>
+                      ) : null}
+                      <View style={styles.tagRow}>
+                        <View
+                          style={[
+                            styles.tag,
+                            { backgroundColor: theme.colors.controlBg },
+                          ]}
+                        >
                           <Text
-                            numberOfLines={1}
                             style={[
-                              styles.modelTitle,
-                              { color: theme.colors.text },
+                              styles.tagText,
+                              { color: theme.colors.textSecondary },
                             ]}
                           >
-                            {model.displayName}
+                            {formatTokenCountShort(model.contextWindowTokens)}
                           </Text>
-                          <View style={styles.tagRow}>
-                            <View
+                        </View>
+                        {model.supportsImages ? (
+                          <View
+                            style={[
+                              styles.tag,
+                              { backgroundColor: theme.colors.controlBg },
+                            ]}
+                          >
+                            <Text
                               style={[
-                                styles.tag,
-                                { backgroundColor: theme.colors.controlBg },
+                                styles.tagText,
+                                { color: theme.colors.textSecondary },
                               ]}
                             >
-                              <Text
-                                style={[
-                                  styles.tagText,
-                                  { color: theme.colors.textSecondary },
-                                ]}
-                              >
-                                {formatTokenCountShort(model.contextWindowTokens)}
-                              </Text>
-                            </View>
-                            {model.supportsImages ? (
-                              <View
-                                style={[
-                                  styles.tag,
-                                  { backgroundColor: theme.colors.controlBg },
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.tagText,
-                                    { color: theme.colors.textSecondary },
-                                  ]}
-                                >
-                                  识图
-                                </Text>
-                              </View>
-                            ) : null}
-                            {tiers.length > 0 ? (
-                              <View
-                                style={[
-                                  styles.tag,
-                                  { backgroundColor: PROVIDER_TEAL_SOFT },
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.tagText,
-                                    { color: PROVIDER_TEAL },
-                                  ]}
-                                >
-                                  {`思考(${tiers.length}档)`}
-                                </Text>
-                              </View>
-                            ) : null}
+                              识图
+                            </Text>
                           </View>
-                        </View>
-
-                        <View style={styles.modelRight}>
-                          <Switch
-                            accessibilityLabel={`启用 ${model.displayName}`}
-                            onValueChange={(next) =>
-                              void handleToggleModelEnabled(model, next)
-                            }
-                            thumbColor="#FFFFFF"
-                            trackColor={{ false: '#D1D1D6', true: PROVIDER_TEAL }}
-                            value={model.enabled}
-                          />
-                          <Text
+                        ) : null}
+                        {tiers.length > 0 ? (
+                          <View
                             style={[
-                              styles.chev,
-                              { color: theme.colors.textTertiary },
+                              styles.tag,
+                              { backgroundColor: PROVIDER_TEAL_SOFT },
                             ]}
                           >
-                            ›
-                          </Text>
-                        </View>
-                      </Pressable>
-                    );
-                  })
-                )}
-              </View>
-              <Text
-                style={[styles.hintText, { color: theme.colors.textTertiary }]}
-              >
-                点击任意模型行，可微调显示名、上下文长度、识图能力与思考档位。
-              </Text>
-            </>
-          ) : null}
+                            <Text
+                              style={[
+                                styles.tagText,
+                                { color: PROVIDER_TEAL },
+                              ]}
+                            >
+                              {`思考(${tiers.length}档)`}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    </View>
+
+                    <View style={styles.modelRight}>
+                      <Switch
+                        accessibilityLabel={
+                          form.isCreate
+                            ? `选择 ${model.displayName}`
+                            : `启用 ${model.displayName}`
+                        }
+                        onValueChange={(next) =>
+                          void handleToggleModelEnabled(model, next)
+                        }
+                        thumbColor="#FFFFFF"
+                        trackColor={{ false: '#D1D1D6', true: PROVIDER_TEAL }}
+                        value={model.enabled}
+                      />
+                      <Text
+                        style={[
+                          styles.chev,
+                          { color: theme.colors.textTertiary },
+                        ]}
+                      >
+                        ›
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })
+            )}
+          </View>
+          <Text
+            style={[styles.hintText, { color: theme.colors.textTertiary }]}
+          >
+            点击任意模型行，可修改模型 ID、微调显示名与能力参数，或移除不需要的旧模型。
+          </Text>
 
           {/* 卡片 3：测试与分享 */}
           <View style={styles.sectionHeader}>
@@ -947,13 +1011,22 @@ export function ProviderEditScreen() {
       </Screen>
 
       <ModelTuneSheet
+        existingModelIds={displayedSourceModels.map((m) => m.apiModelId)}
         model={tuningModel}
         onClose={() => setTuningModel(null)}
         onDelete={(target) => {
           setTuningModel(null);
-          void deleteModelAction(routeId, target.id);
+          if (form.isCreate) {
+            form.removeDraftPresetModel(target.id);
+          } else {
+            void deleteModelAction(routeId, target.id);
+          }
         }}
         onSave={async (updated) => {
+          if (form.isCreate) {
+            form.updateDraftPresetModel(updated);
+            return true;
+          }
           const ok = await saveModelAction(updated, null);
           return ok;
         }}
@@ -1037,6 +1110,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
+  },
+  batchInput: {
+    fontFamily: 'monospace',
+    fontSize: 13,
+    minHeight: 64,
+    textAlignVertical: 'top',
   },
   hintText: {
     ...typography.caption,
@@ -1137,8 +1216,9 @@ const styles = StyleSheet.create({
     ...typography.subheadline,
     fontWeight: '600',
   },
-  modelSub: {
+  modelIdSub: {
     ...typography.caption,
+    fontFamily: 'monospace',
     marginTop: 2,
   },
   tagRow: {

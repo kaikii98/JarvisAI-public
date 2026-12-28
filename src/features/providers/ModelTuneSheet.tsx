@@ -100,19 +100,41 @@ export function mapTiersToChatEfforts(
 export interface ModelTuneSheetProps {
   visible: boolean;
   model: ModelConfig | null;
+  /** 当前服务商下已有模型 ID 列表（用于改 ID 时的重复校验）。 */
+  existingModelIds?: readonly string[];
   onClose: () => void;
   onSave: (updated: ModelConfig) => Promise<boolean> | boolean;
   onDelete?: (model: ModelConfig) => void;
 }
 
+export function validateModelIdDraft(
+  rawId: string,
+  originalId: string,
+  existingModelIds: readonly string[],
+): string | null {
+  const trimmed = rawId.trim();
+  if (trimmed.length === 0) {
+    return '模型 ID 不能为空。';
+  }
+  const hasConflict = existingModelIds.some(
+    (item) => item.trim() === trimmed && item.trim() !== originalId.trim(),
+  );
+  if (hasConflict) {
+    return '该模型 ID 已存在于当前服务商下，请使用其他 ID。';
+  }
+  return null;
+}
+
 export function ModelTuneSheet({
   visible,
   model,
+  existingModelIds = [],
   onClose,
   onSave,
   onDelete,
 }: ModelTuneSheetProps) {
   const theme = useColorTheme();
+  const [apiModelId, setApiModelId] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [contextInput, setContextInput] = useState('131072');
   const [maxOutputInput, setMaxOutputInput] = useState('16384');
@@ -126,6 +148,7 @@ export function ModelTuneSheet({
     if (!visible || model === null) {
       return;
     }
+    setApiModelId(model.apiModelId);
     setDisplayName(model.displayName === model.apiModelId ? '' : model.displayName);
     setContextInput(String(model.contextWindowTokens || 32768));
     setMaxOutputInput(String(model.maxOutputTokens || 4096));
@@ -149,6 +172,11 @@ export function ModelTuneSheet({
 
   const parsedCtx = Number(contextInput);
   const parsedOut = Number(maxOutputInput);
+  const modelIdError = validateModelIdDraft(
+    apiModelId,
+    model.apiModelId,
+    existingModelIds,
+  );
 
   const toggleTier = (tier: string) => {
     setTiers((prev) =>
@@ -157,6 +185,16 @@ export function ModelTuneSheet({
   };
 
   const handleSave = async () => {
+    const trimmedModelId = apiModelId.trim();
+    const idIssue = validateModelIdDraft(
+      trimmedModelId,
+      model.apiModelId,
+      existingModelIds,
+    );
+    if (idIssue !== null) {
+      setErrorMsg(idIssue);
+      return;
+    }
     const ctx = Math.floor(Number(contextInput));
     const out = Math.floor(Number(maxOutputInput));
     if (!Number.isFinite(ctx) || ctx <= 0) {
@@ -175,7 +213,8 @@ export function ModelTuneSheet({
     setSaving(true);
     const updated: ModelConfig = {
       ...model,
-      displayName: displayName.trim() || model.apiModelId,
+      apiModelId: trimmedModelId,
+      displayName: displayName.trim() || trimmedModelId,
       contextWindowTokens: ctx,
       maxOutputTokens: out,
       supportsImages,
@@ -237,6 +276,57 @@ export function ModelTuneSheet({
                 },
               ]}
             >
+              {/* 模型 ID（可编辑，支持改旧预设 ID） */}
+              <View
+                style={[
+                  styles.field,
+                  { borderBottomColor: theme.colors.separator },
+                ]}
+              >
+                <View style={styles.fieldLabelRow}>
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      { color: theme.colors.textTertiary },
+                    ]}
+                  >
+                    模型 ID（Model ID）
+                  </Text>
+                </View>
+                <TextInput
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  onChangeText={(value) => {
+                    setApiModelId(value);
+                    setErrorMsg(null);
+                  }}
+                  placeholder="必填，如 claude-sonnet-4-5"
+                  placeholderTextColor={theme.colors.textTertiary}
+                  style={[
+                    styles.input,
+                    styles.monoInput,
+                    {
+                      backgroundColor: theme.colors.controlBg,
+                      borderColor:
+                        modelIdError !== null
+                          ? theme.colors.danger
+                          : theme.colors.separator,
+                      color: theme.colors.text,
+                    },
+                  ]}
+                  testID="tune-model-id-input"
+                  value={apiModelId}
+                />
+                {modelIdError !== null ? (
+                  <Text
+                    style={[styles.inlineError, { color: theme.colors.danger }]}
+                    testID="tune-model-id-error"
+                  >
+                    {modelIdError}
+                  </Text>
+                ) : null}
+              </View>
+
               {/* 显示名称 */}
               <View
                 style={[
@@ -252,15 +342,6 @@ export function ModelTuneSheet({
                     ]}
                   >
                     显示名称
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.modelIdHint,
-                      { color: theme.colors.textTertiary },
-                    ]}
-                  >
-                    {model.apiModelId}
                   </Text>
                 </View>
                 <TextInput
@@ -555,14 +636,16 @@ export function ModelTuneSheet({
 
             <View style={styles.actions}>
               <Button
-                disabled={saving}
+                disabled={saving || modelIdError !== null}
                 onPress={() => void handleSave()}
+                testID="tune-save-model-btn"
                 title={saving ? '保存中…' : '应用微调'}
               />
               {onDelete !== undefined ? (
                 <Button
                   onPress={() => onDelete(model)}
-                  title="删除模型"
+                  testID="tune-delete-model-btn"
+                  title="移除该模型"
                   variant="danger"
                 />
               ) : null}
@@ -647,6 +730,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
+  },
+  monoInput: {
+    fontFamily: 'monospace',
+    fontSize: 13,
+  },
+  inlineError: {
+    ...typography.caption,
+    fontWeight: '500',
+    marginTop: spacing.xs,
   },
   chips: {
     flexDirection: 'row',

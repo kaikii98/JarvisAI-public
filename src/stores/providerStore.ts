@@ -761,9 +761,25 @@ export const useProviderStore = create<ProviderState>((set, get) => {
       }
       try {
         await repository.deleteModel(modelId);
-        void import('@/services/providers/modelSyncService').then((m) =>
-          m.recordDeletedModelTombstone(modelId),
-        );
+        const { recordDeletedModelTombstone } =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          require('@/services/providers/modelSyncService') as typeof import('@/services/providers/modelSyncService');
+        void recordDeletedModelTombstone(modelId);
+        const currentDefaultModelId = get().defaultModelId;
+        const currentNewChatDefault = get().newChatDefault;
+        const clearDefaultModel = currentDefaultModelId === modelId;
+        const clearNewChatDefault = currentNewChatDefault.modelId === modelId;
+
+        if (clearDefaultModel) {
+          await repository.setDefaultModelId(null);
+        }
+        if (clearNewChatDefault) {
+          await repository.setNewChatDefaultConfig?.({
+            ...currentNewChatDefault,
+            modelId: null,
+          });
+        }
+
         set((state) => {
           const prices = { ...state.pricesByModel };
           delete prices[modelId];
@@ -775,6 +791,10 @@ export const useProviderStore = create<ProviderState>((set, get) => {
               ),
             },
             pricesByModel: prices,
+            defaultModelId: clearDefaultModel ? null : state.defaultModelId,
+            newChatDefault: clearNewChatDefault
+              ? { ...state.newChatDefault, modelId: null }
+              : state.newChatDefault,
           };
         });
       } catch (error) {

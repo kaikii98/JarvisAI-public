@@ -311,4 +311,90 @@ describe('Provider 新建/编辑页', () => {
       expect(btn.props.accessibilityState?.selected).toBe(true);
     });
   });
+
+  it('编辑态支持批量手动添加模型（逗号/换行去重）、改模型 ID 并移除旧预设模型', async () => {
+    const provider = await repository.createProvider({
+      name: '预设微调渠道',
+      vendorPreset: 'deepseek',
+      baseUrl: 'https://api.deepseek.com',
+      chatCompletionsPath: '/chat/completions',
+      modelsPath: '/models',
+      enabled: true,
+      allowInsecureHttp: false,
+      presetKey: 'deepseek',
+    });
+    const oldModel = await repository.createModel({
+      providerId: provider.id,
+      apiModelId: 'deepseek-old-id',
+      displayName: 'DeepSeek Old',
+      roleTag: null,
+      enabled: true,
+      contextWindowTokens: 131072,
+      maxOutputTokens: 16384,
+      maxTokensField: 'max_tokens',
+      thinkingMode: 'omit',
+      supportsTemperature: true,
+      firstReplyDelayMs: 60000,
+      idleTimeoutMs: 45000,
+    });
+    await useProviderStore.getState().setNewChatDefault({
+      mode: 'fixed',
+      modelId: oldModel.id,
+    });
+    await useProviderStore.getState().hydrate(true);
+    setRouteParams({ id: provider.id });
+
+    const view = await render(
+      <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
+        <ProviderEditScreen />
+      </SafeAreaProvider>,
+    );
+
+    // 1) displayName 与 apiModelId 不同时均展示
+    await waitFor(() => {
+      expect(view.getByText('DeepSeek Old')).toBeTruthy();
+      expect(view.getByText('deepseek-old-id')).toBeTruthy();
+    });
+
+    // 2) 批量手动添加多个模型（含重复项）
+    await fireEvent.press(view.getByTestId('provider-manual-add-model-btn'));
+    await fireEvent.changeText(
+      view.getByTestId('provider-manual-model-id-input'),
+      'batch-a, batch-b\nbatch-a',
+    );
+    await fireEvent.press(view.getByTestId('provider-manual-save-model-btn'));
+
+    await waitFor(() => {
+      const models = useProviderStore.getState().modelsByProvider[provider.id] ?? [];
+      expect(models.map((m) => m.apiModelId)).toEqual([
+        'deepseek-old-id',
+        'batch-a',
+        'batch-b',
+      ]);
+      expect(models.every((m) => m.enabled)).toBe(true);
+    });
+
+    // 3) 点击旧预设模型行 → 修改模型 ID → 保存
+    await fireEvent.press(view.getByTestId('provider-model-row-deepseek-old-id'));
+    await fireEvent.changeText(
+      view.getByTestId('tune-model-id-input'),
+      'deepseek-v3-renamed',
+    );
+    await fireEvent.press(view.getByTestId('tune-save-model-btn'));
+
+    await waitFor(async () => {
+      const reloaded = await repository.getModel(oldModel.id);
+      expect(reloaded?.apiModelId).toBe('deepseek-v3-renamed');
+    });
+
+    // 4) 再次打开改名后的模型 → 点击「移除该模型」→ 自动清理悬空的 newChatDefault.modelId
+    await fireEvent.press(view.getByTestId('provider-model-row-deepseek-v3-renamed'));
+    await fireEvent.press(view.getByTestId('tune-delete-model-btn'));
+
+    await waitFor(() => {
+      const models = useProviderStore.getState().modelsByProvider[provider.id] ?? [];
+      expect(models.map((m) => m.apiModelId)).toEqual(['batch-a', 'batch-b']);
+      expect(useProviderStore.getState().newChatDefault.modelId).toBeNull();
+    });
+  });
 });

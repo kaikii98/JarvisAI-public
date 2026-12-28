@@ -14,8 +14,10 @@ import { NodeSqlDb } from '../db/nodeSqlDb';
 import {
   detectProtocolFromUrl,
   inferProtocolFromProvider,
+  parseBatchModelIds,
   useProviderForm,
 } from '@/features/providers/useProviderForm';
+import { getCatalogEntry } from '@/services/providers/providerCatalog';
 
 let db: NodeSqlDb;
 let repository: SqliteProviderRepository;
@@ -155,5 +157,57 @@ describe('useProviderForm', () => {
 
     const key = keyBackend.get(`jarvisai.apikey.${createdId!}`);
     expect(key).toBe('sk-test-keep-me');
+  });
+
+  it('parses batch model IDs and edits/removes/adds cloned preset models without mutating catalog', async () => {
+    expect(parseBatchModelIds('gpt-5, deepseek-chat\n  gpt-5 ，claude-sonnet-4\n\n')).toEqual([
+      'gpt-5',
+      'deepseek-chat',
+      'claude-sonnet-4',
+    ]);
+
+    const originalCatalogIds = getCatalogEntry('deepseek')!.models.map((m) => m.modelId);
+
+    const { result } = await renderHook(() =>
+      useProviderForm({
+        routeId: 'new',
+        presetParamKey: 'deepseek',
+        paramBaseUrl: null,
+        importTokenFlag: false,
+      }),
+    );
+
+    expect(result.current.draftPresetModels).toHaveLength(2);
+    const firstModel = result.current.draftPresetModels[0]!;
+    const secondModel = result.current.draftPresetModels[1]!;
+
+    // 修改第一个预设模型 ID，移除第二个旧预设模型，再批量添加 2 个新模型（含重复）
+    await act(() => {
+      result.current.updateDraftPresetModel({
+        ...firstModel,
+        apiModelId: 'deepseek-v3-custom',
+        displayName: 'DeepSeek V3 Custom',
+      });
+      result.current.removeDraftPresetModel(secondModel.id);
+      const added = result.current.addDraftPresetModels('model-alpha,\nmodel-beta, model-alpha');
+      expect(added).toBe(2);
+      result.current.setApiKeyInput('sk-test-deepseek-custom');
+    });
+
+    // 确保静态目录常量未被污染
+    expect(getCatalogEntry('deepseek')!.models.map((m) => m.modelId)).toEqual(originalCatalogIds);
+
+    let savedId: string | null = null;
+    await act(async () => {
+      savedId = await result.current.persistProvider();
+    });
+    expect(savedId).not.toBeNull();
+
+    const savedModels = await repository.listModels(savedId!);
+    expect(savedModels.map((m) => m.apiModelId).sort()).toEqual([
+      'deepseek-v3-custom',
+      'model-alpha',
+      'model-beta',
+    ]);
   });
 });

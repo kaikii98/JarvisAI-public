@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { router } from 'expo-router';
 import {
   getCatalogEntry,
+  presetPriceToNewPrice,
+  type PresetModel,
   type ProviderCatalogEntry,
 } from '@/services/providers/providerCatalog';
 import type { ShareModelSummary } from '@/services/providers/providerShareToken';
@@ -13,6 +15,7 @@ import {
 import { useProviderStore } from '@/stores/providerStore';
 import type { Id } from '@/types/jarvis-contracts';
 import type {
+  ModelConfig,
   ProviderConfig,
   ServiceType,
   VendorPreset,
@@ -21,13 +24,69 @@ import { consumePendingShareImport } from './ProviderCatalogScreen';
 
 export type ApiProtocol = 'openai' | 'anthropic' | 'gemini';
 
+/** 按逗号（中英文）、顿号或换行批量解析模型 ID，自动 trim、去空、去重。 */
+export function parseBatchModelIds(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,，、\r\n]+/)) {
+    const trimmed = part.trim();
+    if (trimmed.length === 0 || seen.has(trimmed)) {
+      continue;
+    }
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+function clonePresetToDraftModel(
+  preset: PresetModel,
+  index: number,
+): ModelConfig {
+  const now = Date.now();
+  return {
+    id: `draft_preset_${index}_${preset.modelId}`,
+    providerId: 'new',
+    apiModelId: preset.modelId,
+    displayName: preset.displayName,
+    roleTag: null,
+    enabled: true,
+    contextWindowTokens: preset.contextWindowTokens,
+    maxOutputTokens: Math.min(preset.maxOutputTokens, 393216),
+    maxTokensField: 'max_tokens',
+    thinkingMode: preset.reasoning ? 'enabled' : 'omit',
+    supportsTemperature: !preset.reasoning,
+    supportsImages: preset.supportsImages,
+    supportsTools: preset.supportsTools,
+    reasoningOptions: preset.reasoning
+      ? [{ type: 'toggle' as const }]
+      : null,
+    defaultThinkingLevel: null,
+    metadataSource: 'preset_catalog',
+    metadataUpdatedAt: null,
+    metadataVerifiedAt: null,
+    contextStatus: null,
+    reasoningStatus: null,
+    isUserModified: false,
+    metadataNote: `目录预设（${preset.source}），未在本机实测`,
+    firstReplyDelayMs: 60000,
+    idleTimeoutMs: 45000,
+    createdAt: now + index,
+    updatedAt: now + index,
+  };
+}
+
 export function inferProtocolFromProvider(
   provider: Pick<ProviderConfig, 'baseUrl' | 'chatCompletionsPath'>,
 ): ApiProtocol {
   if (provider.chatCompletionsPath.includes('messages')) {
     return 'anthropic';
   }
-  if (provider.baseUrl.toLowerCase().includes('generativelanguage.googleapis.com')) {
+  if (
+    provider.baseUrl
+      .toLowerCase()
+      .includes('generativelanguage.googleapis.com')
+  ) {
     return 'gemini';
   }
   return 'openai';
@@ -72,9 +131,6 @@ export function useProviderForm({
   const createProviderAction = useProviderStore((state) => state.createProvider);
   const updateProviderAction = useProviderStore((state) => state.updateProvider);
   const saveModelAction = useProviderStore((state) => state.saveModel);
-  const importCatalogModelsAction = useProviderStore(
-    (state) => state.importCatalogModels,
-  );
   const setProviderSessionHeader = useProviderStore(
     (state) => state.setProviderSessionHeader,
   );
@@ -90,7 +146,10 @@ export function useProviderForm({
   const [sessionHeader, setSessionHeader] = useState('');
   const [allowInsecureHttp, setAllowInsecureHttp] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState('');
-  const [selectedPresetModelIds, setSelectedPresetModelIds] = useState<string[]>([]);
+  /** 创建态深拷贝的模型草稿列表：支持修改预设模型 ID、删除旧预设模型、批量添加新模型。 */
+  const [draftPresetModels, setDraftPresetModels] = useState<ModelConfig[]>([]);
+  /** 记录草稿 model.id → 原始预设对象，用于在落库时保留价格信息，同时绝不污染静态常量。 */
+  const sourcePresetByDraftIdRef = useRef<Map<string, PresetModel>>(new Map());
   const [importedModels, setImportedModels] = useState<ShareModelSummary[]>([]);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -121,7 +180,7 @@ export function useProviderForm({
     }
   }, [isCreate, importTokenFlag]);
 
-  // 创建页：按目录预设铺底
+  // 创建页：深拷贝目录预设，确保用户改动不会污染 providerCatalog.ts 静态常量
   useEffect(() => {
     if (!isCreate || catalogEntry === null) {
       return;
@@ -146,9 +205,14 @@ export function useProviderForm({
     setSessionHeader(
       catalogEntry.key === 'opencode_go' ? 'x-opencode-session' : '',
     );
-    setSelectedPresetModelIds(
-      catalogEntry.models.map((presetModel) => presetModel.modelId),
-    );
+    const sourceMap = new Map<string, PresetModel>();
+    const cloned = catalogEntry.models.map((presetModel, idx) => {
+      const draft = clonePresetToDraftModel(presetModel, idx);
+      sourceMap.set(draft.id, { ...presetModel });
+      return draft;
+    });
+    sourcePresetByDraftIdRef.current = sourceMap;
+    setDraftPresetModels(cloned);
     if (paramBaseUrl === null && catalogEntry.baseUrl === null) {
       setShowAdvanced(true);
     }
@@ -211,12 +275,94 @@ export function useProviderForm({
 
   const urlNorm = useMemo(() => normalizeProviderBaseUrl(baseUrl), [baseUrl]);
 
-  const togglePresetModel = (modelId: string) => {
-    setSelectedPresetModelIds((current) =>
-      current.includes(modelId)
-        ? current.filter((item) => item !== modelId)
-        : [...current, modelId],
+  const selectedPresetModelIds = useMemo(
+    () => draftPresetModels.filter((m) => m.enabled).map((m) => m.apiModelId),
+    [draftPresetModels],
+  );
+
+  const togglePresetModel = (modelIdOrDraftId: string) => {
+    setDraftPresetModels((current) =>
+      current.map((item) =>
+        item.id === modelIdOrDraftId || item.apiModelId === modelIdOrDraftId
+          ? { ...item, enabled: !item.enabled }
+          : item,
+      ),
     );
+  };
+
+  const updateDraftPresetModel = (updated: ModelConfig) => {
+    setDraftPresetModels((current) =>
+      current.map((item) =>
+        item.id === updated.id
+          ? { ...updated, isUserModified: true }
+          : item,
+      ),
+    );
+  };
+
+  const removeDraftPresetModel = (draftId: string) => {
+    sourcePresetByDraftIdRef.current.delete(draftId);
+    setDraftPresetModels((current) =>
+      current.filter((item) => item.id !== draftId),
+    );
+  };
+
+  const addDraftPresetModels = (
+    rawIds: string,
+    optionalDisplayName?: string,
+  ): number => {
+    const parsedIds = parseBatchModelIds(rawIds);
+    if (parsedIds.length === 0) {
+      return 0;
+    }
+    const existingIds = new Set(
+      draftPresetModels.map((item) => item.apiModelId.trim()),
+    );
+    const additions: ModelConfig[] = [];
+    const now = Date.now();
+    for (let i = 0; i < parsedIds.length; i++) {
+      const id = parsedIds[i]!;
+      if (existingIds.has(id)) {
+        continue;
+      }
+      existingIds.add(id);
+      const displayName =
+        parsedIds.length === 1 && optionalDisplayName && optionalDisplayName.trim().length > 0
+          ? optionalDisplayName.trim()
+          : id;
+      additions.push({
+        id: `draft_manual_${now}_${i}_${id}`,
+        providerId: 'new',
+        apiModelId: id,
+        displayName,
+        roleTag: null,
+        enabled: true,
+        contextWindowTokens: 131072,
+        maxOutputTokens: 16384,
+        maxTokensField: 'max_tokens',
+        thinkingMode: 'omit',
+        supportsTemperature: true,
+        supportsImages: false,
+        supportsTools: false,
+        reasoningOptions: null,
+        defaultThinkingLevel: null,
+        metadataSource: 'user',
+        metadataUpdatedAt: null,
+        metadataVerifiedAt: null,
+        contextStatus: null,
+        reasoningStatus: null,
+        isUserModified: true,
+        metadataNote: null,
+        firstReplyDelayMs: 60000,
+        idleTimeoutMs: 45000,
+        createdAt: now + i,
+        updatedAt: now + i,
+      });
+    }
+    if (additions.length > 0) {
+      setDraftPresetModels((current) => [...current, ...additions]);
+    }
+    return additions.length;
   };
 
   const persistProvider = async (): Promise<Id | null> => {
@@ -263,16 +409,42 @@ export function useProviderForm({
       if (sessionHeader.trim().length > 0) {
         await setProviderSessionHeader(createdId, sessionHeader.trim());
       }
-      if (
-        presetKey !== null &&
-        selectedPresetModelIds.length > 0 &&
-        catalogEntry !== null
-      ) {
-        await importCatalogModelsAction(
-          createdId,
-          presetKey,
-          selectedPresetModelIds,
-        );
+      // 创建态保存用户编辑后的模型草稿（包含修改过 ID 的预设模型、批量添加的模型；已删除的旧预设不会落库）
+      if (draftPresetModels.length > 0) {
+        for (const item of draftPresetModels) {
+          if (!item.enabled) {
+            continue;
+          }
+          const sourcePreset = sourcePresetByDraftIdRef.current.get(item.id);
+          const priceInput =
+            sourcePreset !== undefined
+              ? presetPriceToNewPrice('', sourcePreset)
+              : null;
+          await saveModelAction(
+            {
+              providerId: createdId,
+              apiModelId: item.apiModelId,
+              displayName: item.displayName,
+              roleTag: item.roleTag,
+              enabled: true,
+              contextWindowTokens: item.contextWindowTokens,
+              maxOutputTokens: item.maxOutputTokens,
+              maxTokensField: item.maxTokensField,
+              thinkingMode: item.thinkingMode,
+              supportsTemperature: item.supportsTemperature,
+              supportsImages: item.supportsImages,
+              supportsTools: item.supportsTools,
+              reasoningOptions: item.reasoningOptions,
+              defaultThinkingLevel: item.defaultThinkingLevel,
+              metadataSource: item.isUserModified ? 'user' : item.metadataSource,
+              metadataNote: item.metadataNote,
+              isUserModified: item.isUserModified,
+              firstReplyDelayMs: item.firstReplyDelayMs,
+              idleTimeoutMs: item.idleTimeoutMs,
+            },
+            priceInput,
+          );
+        }
       } else if (importedModels.length > 0) {
         for (const item of importedModels) {
           await saveModelAction(
@@ -349,8 +521,12 @@ export function useProviderForm({
     setAllowInsecureHttp,
     apiKeyInput,
     setApiKeyInput,
+    draftPresetModels,
     selectedPresetModelIds,
     togglePresetModel,
+    updateDraftPresetModel,
+    removeDraftPresetModel,
+    addDraftPresetModels,
     showAdvanced,
     setShowAdvanced,
     formError,
