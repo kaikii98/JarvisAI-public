@@ -19,7 +19,8 @@
     otpCooldown: 0,
     otpTimer: null,
     captchaToken: "",
-    deviceFingerprint: ""
+    deviceFingerprint: "",
+    signupRef: ""
   };
 
   var i18n = {
@@ -796,10 +797,16 @@
       website: hp.website,
       hp_field: hp.hp_field
     };
+    if (state.signupRef) {
+      payload.ref = state.signupRef;
+    }
 
     fetch(API_BASE + "/v1/auth/register", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Jarvis-Platform": "web"
+      },
       body: JSON.stringify(payload)
     })
       .then(function (resp) {
@@ -999,7 +1006,32 @@
         : "T-" + days + "d " + pad(hours) + ":" + pad(mins) + ":" + pad(secs);
   }
 
+  function resolveSignupRef() {
+    var refRe = /^[a-z0-9_-]{1,32}$/;
+    var storageKey = "jarvis_signup_ref";
+    try {
+      var params = new URLSearchParams(window.location.search || "");
+      var raw = params.get("ref");
+      if (raw) {
+        var cleaned = raw.trim().toLowerCase();
+        if (refRe.test(cleaned)) {
+          try { localStorage.setItem(storageKey, cleaned); } catch (e) {}
+          return cleaned;
+        }
+      }
+    } catch (e) {}
+    try {
+      var saved = localStorage.getItem(storageKey);
+      if (saved) {
+        var cleanedSaved = saved.trim().toLowerCase();
+        if (refRe.test(cleanedSaved)) return cleanedSaved;
+      }
+    } catch (e) {}
+    return "";
+  }
+
   // Init: start countdown immediately on local clock, independent of API calls
+  state.signupRef = resolveSignupRef();
   state.deviceFingerprint = computeFingerprint();
   updateCountdown();
   clearInterval(countdownTimer);
