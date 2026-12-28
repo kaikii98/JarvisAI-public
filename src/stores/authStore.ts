@@ -3,10 +3,15 @@ import * as SecureStore from 'expo-secure-store';
 import {
   authClient,
   AuthError,
+  jarvisHubClient,
   type AuthUser,
+  type CloudEmailCodeSendResponse,
+  type CloudPasswordResetResponse,
+  type EmailCodePurpose,
   type LoginInput,
   type RegisterInput,
 } from '@/services/auth/authClient';
+import { useProviderStore } from '@/stores/providerStore';
 import { logger } from '@/utils/logger';
 
 /**
@@ -30,6 +35,28 @@ type AuthState = {
   hydrate: () => Promise<void>;
   register: (input: RegisterInput) => Promise<boolean>;
   login: (input: LoginInput) => Promise<boolean>;
+  sendEmailCode: (
+    email: string,
+    purpose: EmailCodePurpose,
+    turnstileToken?: string,
+  ) => Promise<CloudEmailCodeSendResponse | null>;
+  loginWithEmailCode: (input: {
+    email: string;
+    code: string;
+    deviceFingerprint?: string;
+    platform?: string;
+  }) => Promise<boolean>;
+  resetPassword: (input: {
+    email: string;
+    code: string;
+    newPassword: string;
+  }) => Promise<CloudPasswordResetResponse | null>;
+  changePassword: (input: {
+    currentPassword: string;
+    newPassword: string;
+    deviceFingerprint?: string;
+    platform?: string;
+  }) => Promise<boolean>;
   logout: () => Promise<void>;
   clearError: () => void;
 };
@@ -70,16 +97,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const token = await SecureStore.getItemAsync(TOKEN_KEY);
       if (token === null) {
+        useProviderStore.getState().clearCloudModels();
         set({ status: 'signedOut', user: null });
         return;
       }
       const user = await authClient.me(token);
+      await jarvisHubClient.listCloudModels().catch(() => []);
       set({ status: 'signedIn', user });
     } catch (error) {
       logger.warn('Auth hydrate failed', {
         code: error instanceof AuthError ? error.code : 'UNKNOWN',
       });
       await clearTokens();
+      useProviderStore.getState().clearCloudModels();
       set({ status: 'signedOut', user: null });
     }
   },
@@ -106,6 +136,52 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return true;
     } catch (error) {
       set({ status: 'signedOut', error: describe(error) });
+      return false;
+    }
+  },
+
+  sendEmailCode: async (email, purpose, turnstileToken) => {
+    set({ error: null });
+    try {
+      return await authClient.sendEmailCode(email, purpose, turnstileToken);
+    } catch (error) {
+      set({ error: describe(error) });
+      return null;
+    }
+  },
+
+  loginWithEmailCode: async (input) => {
+    set({ status: 'loading', error: null });
+    try {
+      const session = await authClient.loginWithEmailCode(input);
+      await saveTokens(session.accessToken, session.refreshToken);
+      set({ status: 'signedIn', user: session.user });
+      return true;
+    } catch (error) {
+      set({ status: 'signedOut', error: describe(error) });
+      return false;
+    }
+  },
+
+  resetPassword: async (input) => {
+    set({ error: null });
+    try {
+      return await authClient.resetPasswordWithEmailCode(input);
+    } catch (error) {
+      set({ error: describe(error) });
+      return null;
+    }
+  },
+
+  changePassword: async (input) => {
+    set({ error: null });
+    try {
+      const session = await authClient.changePassword(input);
+      await saveTokens(session.accessToken, session.refreshToken);
+      set({ status: 'signedIn', user: session.user, error: null });
+      return true;
+    } catch (error) {
+      set({ error: describe(error) });
       return false;
     }
   },

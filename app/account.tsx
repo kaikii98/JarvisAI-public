@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -30,6 +32,8 @@ import { initializeProviderRepository } from '@/services/repositories/providerRe
 import { getSecureKeyStore } from '@/services/security/apiKeyStore';
 import { useChatStore } from '@/stores/chatStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+
+const ACCENT_TEAL = '#0F766E';
 
 type AuthMode = 'login' | 'register';
 type LoginMethod = 'password' | 'otp';
@@ -91,6 +95,23 @@ export default function AccountScreen() {
   const [deleteOtp, setDeleteOtp] = useState('');
   const [deleteCountdown, setDeleteCountdown] = useState(0);
 
+  // 忘记密码重置弹窗状态
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [resetCountdown, setResetCountdown] = useState(0);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetHint, setResetHint] = useState<string | null>(null);
+
+  // 已登录修改密码弹窗状态
+  const [changeModalOpen, setChangeModalOpen] = useState(false);
+  const [changeCurrentPassword, setChangeCurrentPassword] = useState('');
+  const [changeNewPassword, setChangeNewPassword] = useState('');
+  const [changeConfirmPassword, setChangeConfirmPassword] = useState('');
+  const [changeError, setChangeError] = useState<string | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
     kind: 'info' | 'warning' | 'danger';
@@ -117,6 +138,12 @@ export default function AccountScreen() {
     return () => clearTimeout(timer);
   }, [deleteCountdown]);
 
+  useEffect(() => {
+    if (resetCountdown <= 0) return;
+    const timer = setTimeout(() => setResetCountdown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resetCountdown]);
+
   const loadLedger = useCallback(async () => {
     if (!jarvisHubClient.getSnapshot().loggedIn) return;
     setLedgerLoading(true);
@@ -141,12 +168,16 @@ export default function AccountScreen() {
   const afterAuthenticated = useCallback(async () => {
     const models = await jarvisHubClient.listCloudModels().catch(() => []);
     const hasLocal = await hasAnyLocalByokKey();
-    if (!hasLocal && models.length > 0) {
-      const firstId = models[0]!.id;
-      await jarvisHubClient.setSelectedModelId(firstId);
-      await useChatStore.getState().setPreferredModel(toCloudModelId(firstId));
-      await useChatStore.getState().refreshSelection();
+    const currentSelection = useChatStore.getState().selection;
+    if ((!hasLocal || currentSelection === null) && models.length > 0) {
+      const selectedApiId = jarvisHubClient.getSnapshot().selectedModelId;
+      const targetModel =
+        (selectedApiId ? models.find((m) => m.id === selectedApiId) : undefined) ??
+        models[0]!;
+      await jarvisHubClient.setSelectedModelId(targetModel.id);
+      await useChatStore.getState().setPreferredModel(toCloudModelId(targetModel.id));
     }
+    await useChatStore.getState().refreshSelection();
     await loadLedger();
   }, [loadLedger]);
 
@@ -171,22 +202,155 @@ export default function AccountScreen() {
     setBusy(true);
     setFeedback(null);
     try {
-      const res = await jarvisHubClient.sendOtp(
-        trimmed,
-        authMode === 'register' ? 'register' : 'login',
-      );
-      setOtpCountdown(res.cooldown_seconds > 0 ? res.cooldown_seconds : 60);
-      setFeedback({
-        kind: 'info',
-        message: res.dev_code
-          ? `验证码已发送（开发模式：${res.dev_code}）`
-          : '验证码已发送至邮箱，请注意查收。',
-      });
+      if (authMode === 'register') {
+        const res = await jarvisHubClient.sendOtp(trimmed, 'register');
+        setOtpCountdown(res.cooldown_seconds > 0 ? res.cooldown_seconds : 60);
+        setFeedback({
+          kind: 'info',
+          message: res.dev_code
+            ? `验证码已发送（开发模式：${res.dev_code}）`
+            : '验证码已发送至邮箱，请注意查收。',
+        });
+      } else {
+        const res = await jarvisHubClient.sendEmailCode(trimmed, 'login');
+        setOtpCountdown(res.cooldown_seconds > 0 ? res.cooldown_seconds : 60);
+        setFeedback({
+          kind: 'info',
+          message: res.dev_code
+            ? `${res.message}（开发模式：${res.dev_code}）`
+            : res.message || '如果该邮箱已注册，验证码已发送，请在 10 分钟内查收。',
+        });
+      }
     } catch (error) {
       setFeedback({
         kind: 'danger',
         message: error instanceof AuthError ? error.message : '发送验证码失败。',
       });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openResetPasswordModal = () => {
+    setResetEmail(email.trim());
+    setResetCode('');
+    setResetNewPassword('');
+    setResetConfirmPassword('');
+    setResetError(null);
+    setResetHint(null);
+    setResetModalOpen(true);
+  };
+
+  const handleSendResetCode = async () => {
+    const trimmed = resetEmail.trim();
+    if (!trimmed) {
+      setResetError('请先输入注册邮箱。');
+      return;
+    }
+    setBusy(true);
+    setResetError(null);
+    try {
+      const res = await jarvisHubClient.sendEmailCode(trimmed, 'reset_password');
+      setResetCountdown(res.cooldown_seconds > 0 ? res.cooldown_seconds : 60);
+      setResetHint(
+        res.dev_code
+          ? `${res.message}（开发模式：${res.dev_code}）`
+          : res.message || '如果该邮箱已注册，验证码已发送，请在 10 分钟内查收。',
+      );
+    } catch (error) {
+      setResetError(error instanceof AuthError ? error.message : '发送验证码失败。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSubmitResetPassword = async () => {
+    const trimmedEmail = resetEmail.trim();
+    const trimmedCode = resetCode.trim();
+    if (!trimmedEmail) {
+      setResetError('请输入邮箱地址。');
+      return;
+    }
+    if (!/^\d{6}$/.test(trimmedCode)) {
+      setResetError('请输入 6 位数字邮箱验证码。');
+      return;
+    }
+    if (resetNewPassword.length < 8) {
+      setResetError('新密码长度至少需要 8 位。');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setResetError('两次输入的新密码不一致。');
+      return;
+    }
+    setBusy(true);
+    setResetError(null);
+    try {
+      const res = await jarvisHubClient.resetPasswordWithEmailCode({
+        email: trimmedEmail,
+        code: trimmedCode,
+        newPassword: resetNewPassword,
+      });
+      setResetModalOpen(false);
+      setAuthMode('login');
+      setLoginMethod('password');
+      setEmail(trimmedEmail);
+      setPassword('');
+      setOtpCode('');
+      setFeedback({
+        kind: 'info',
+        message: res.message || '密码已重置，请使用新密码登录。',
+      });
+    } catch (error) {
+      setResetError(error instanceof AuthError ? error.message : '重置密码失败。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openChangePasswordModal = () => {
+    setChangeCurrentPassword('');
+    setChangeNewPassword('');
+    setChangeConfirmPassword('');
+    setChangeError(null);
+    setChangeModalOpen(true);
+  };
+
+  const handleSubmitChangePassword = async () => {
+    if (!changeCurrentPassword) {
+      setChangeError('请输入当前密码。');
+      return;
+    }
+    if (changeNewPassword.length < 8) {
+      setChangeError('新密码长度至少需要 8 位。');
+      return;
+    }
+    if (changeNewPassword !== changeConfirmPassword) {
+      setChangeError('两次输入的新密码不一致。');
+      return;
+    }
+    if (changeNewPassword === changeCurrentPassword) {
+      setChangeError('新密码不能与当前密码相同。');
+      return;
+    }
+    setBusy(true);
+    setChangeError(null);
+    try {
+      await jarvisHubClient.changePassword({
+        currentPassword: changeCurrentPassword,
+        newPassword: changeNewPassword,
+        platform: Platform.OS,
+      });
+      setChangeModalOpen(false);
+      setChangeCurrentPassword('');
+      setChangeNewPassword('');
+      setChangeConfirmPassword('');
+      setFeedback({
+        kind: 'info',
+        message: '密码已修改，其他设备已下线。',
+      });
+    } catch (error) {
+      setChangeError(error instanceof AuthError ? error.message : '修改密码失败。');
     } finally {
       setBusy(false);
     }
@@ -226,10 +390,18 @@ export default function AccountScreen() {
           setBusy(false);
           return;
         }
-        await jarvisHubClient.loginCloud({
-          email: trimmedEmail,
-          ...(loginMethod === 'password' ? { password } : { otp_code: otpCode.trim() }),
-        });
+        if (loginMethod === 'password') {
+          await jarvisHubClient.loginCloud({
+            email: trimmedEmail,
+            password,
+          });
+        } else {
+          await jarvisHubClient.loginWithEmailCode({
+            email: trimmedEmail,
+            code: otpCode.trim(),
+            platform: Platform.OS,
+          });
+        }
         await afterAuthenticated();
         setFeedback({ kind: 'info', message: '登录成功。' });
       }
@@ -249,11 +421,20 @@ export default function AccountScreen() {
     setBusy(true);
     setFeedback(null);
     try {
-      await Promise.all([
+      const [, models] = await Promise.all([
         jarvisHubClient.getQuota(),
         jarvisHubClient.listCloudModels(),
         loadLedger(),
       ]);
+      if (useChatStore.getState().selection === null && models.length > 0) {
+        const selectedApiId = jarvisHubClient.getSnapshot().selectedModelId;
+        const targetModel =
+          (selectedApiId ? models.find((m) => m.id === selectedApiId) : undefined) ??
+          models[0]!;
+        await jarvisHubClient.setSelectedModelId(targetModel.id);
+        await useChatStore.getState().setPreferredModel(toCloudModelId(targetModel.id));
+      }
+      await useChatStore.getState().refreshSelection();
       setFeedback({ kind: 'info', message: '积分额度与模型列表已刷新。' });
     } catch (error) {
       setFeedback({
@@ -334,6 +515,7 @@ export default function AccountScreen() {
         onPress: async () => {
           setBusy(true);
           await jarvisHubClient.logoutCloud();
+          await useChatStore.getState().refreshSelection();
           setDeleteStepOpen(false);
           setFeedback(null);
           setBusy(false);
@@ -387,6 +569,7 @@ export default function AccountScreen() {
         ...(deletePassword ? { password: deletePassword } : {}),
         ...(deleteOtp.trim() ? { otp_code: deleteOtp.trim() } : {}),
       });
+      await useChatStore.getState().refreshSelection();
       setDeleteStepOpen(false);
       setDeletePassword('');
       setDeleteOtp('');
@@ -598,21 +781,36 @@ export default function AccountScreen() {
               ) : null}
 
               {authMode === 'register' || loginMethod === 'password' ? (
-                <TextInput
-                  onChangeText={setPassword}
-                  placeholder={authMode === 'register' ? '设置密码（至少 8 位）' : '密码'}
-                  placeholderTextColor={theme.colors.textTertiary}
-                  secureTextEntry
-                  style={[
-                    styles.input,
-                    {
-                      backgroundColor: theme.colors.bgSecondary,
-                      borderColor: theme.colors.separator,
-                      color: theme.colors.text,
-                    },
-                  ]}
-                  value={password}
-                />
+                <>
+                  <TextInput
+                    onChangeText={setPassword}
+                    placeholder={authMode === 'register' ? '设置密码（至少 8 位）' : '密码'}
+                    placeholderTextColor={theme.colors.textTertiary}
+                    secureTextEntry
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: theme.colors.bgSecondary,
+                        borderColor: theme.colors.separator,
+                        color: theme.colors.text,
+                      },
+                    ]}
+                    value={password}
+                  />
+                  {authMode === 'login' && loginMethod === 'password' ? (
+                    <View style={styles.forgotRow}>
+                      <Pressable
+                        hitSlop={8}
+                        onPress={openResetPasswordModal}
+                        testID="account-forgot-password-btn"
+                      >
+                        <Text style={[styles.forgotText, { color: ACCENT_TEAL }]}>
+                          忘记密码？
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </>
               ) : null}
 
               {authMode === 'register' ? (
@@ -845,6 +1043,11 @@ export default function AccountScreen() {
 
             <GroupedSection title="账户操作">
               <Row
+                onPress={busy ? undefined : openChangePasswordModal}
+                title="修改密码"
+                value="安全设置"
+              />
+              <Row
                 destructive
                 onPress={busy ? undefined : confirmLogout}
                 title="退出登录"
@@ -940,6 +1143,328 @@ export default function AccountScreen() {
           </>
         )}
       </Screen>
+
+      {/* 忘记密码重置弹窗 */}
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setResetModalOpen(false)}
+        transparent
+        visible={resetModalOpen}
+      >
+        <Pressable
+          onPress={() => setResetModalOpen(false)}
+          style={[styles.modalOverlay, { backgroundColor: theme.colors.overlay }]}
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            style={[
+              styles.modalSheet,
+              {
+                backgroundColor: theme.colors.bgElevated,
+                borderColor: theme.colors.cardBorder,
+              },
+            ]}
+            testID="account-reset-password-modal"
+          >
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: theme.colors.text }]}>
+                重置登录密码
+              </Text>
+              <Pressable hitSlop={8} onPress={() => setResetModalOpen(false)}>
+                <Text
+                  style={[styles.modalClose, { color: theme.colors.textSecondary }]}
+                >
+                  关闭
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.modalBody}>
+              <TextInput
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                onChangeText={(v) => {
+                  setResetEmail(v);
+                  setResetError(null);
+                }}
+                placeholder="注册邮箱"
+                placeholderTextColor={theme.colors.textTertiary}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.colors.bgSecondary,
+                    borderColor: theme.colors.separator,
+                    color: theme.colors.text,
+                  },
+                ]}
+                testID="reset-email-input"
+                value={resetEmail}
+              />
+
+              <View style={styles.modalCodeRow}>
+                <TextInput
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  onChangeText={(v) => {
+                    setResetCode(v);
+                    setResetError(null);
+                  }}
+                  placeholder="6 位邮箱验证码"
+                  placeholderTextColor={theme.colors.textTertiary}
+                  style={[
+                    styles.input,
+                    styles.flexInput,
+                    {
+                      backgroundColor: theme.colors.bgSecondary,
+                      borderColor: theme.colors.separator,
+                      color: theme.colors.text,
+                    },
+                  ]}
+                  testID="reset-code-input"
+                  value={resetCode}
+                />
+                <ScalePressable
+                  disabled={busy || resetCountdown > 0}
+                  onPress={() => {
+                    void handleSendResetCode();
+                  }}
+                  style={[
+                    styles.outlineBtn,
+                    {
+                      borderColor:
+                        resetCountdown > 0
+                          ? theme.colors.separator
+                          : ACCENT_TEAL,
+                    },
+                  ]}
+                  testID="reset-send-code-btn"
+                >
+                  <Text
+                    style={[
+                      styles.outlineBtnText,
+                      {
+                        color:
+                          resetCountdown > 0
+                            ? theme.colors.textTertiary
+                            : ACCENT_TEAL,
+                      },
+                    ]}
+                  >
+                    {resetCountdown > 0 ? `${resetCountdown}s` : '获取验证码'}
+                  </Text>
+                </ScalePressable>
+              </View>
+
+              {resetHint ? (
+                <Text style={[styles.modalHint, { color: ACCENT_TEAL }]}>
+                  {resetHint}
+                </Text>
+              ) : null}
+
+              <TextInput
+                onChangeText={(v) => {
+                  setResetNewPassword(v);
+                  setResetError(null);
+                }}
+                placeholder="新密码（至少 8 位）"
+                placeholderTextColor={theme.colors.textTertiary}
+                secureTextEntry
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.colors.bgSecondary,
+                    borderColor: theme.colors.separator,
+                    color: theme.colors.text,
+                  },
+                ]}
+                testID="reset-new-password-input"
+                value={resetNewPassword}
+              />
+
+              <TextInput
+                onChangeText={(v) => {
+                  setResetConfirmPassword(v);
+                  setResetError(null);
+                }}
+                placeholder="确认新密码"
+                placeholderTextColor={theme.colors.textTertiary}
+                secureTextEntry
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.colors.bgSecondary,
+                    borderColor: theme.colors.separator,
+                    color: theme.colors.text,
+                  },
+                ]}
+                testID="reset-confirm-password-input"
+                value={resetConfirmPassword}
+              />
+
+              {resetError ? (
+                <Text
+                  style={[styles.modalError, { color: theme.colors.danger }]}
+                  testID="reset-error-text"
+                >
+                  {resetError}
+                </Text>
+              ) : null}
+
+              <ScalePressable
+                disabled={busy}
+                onPress={() => {
+                  void handleSubmitResetPassword();
+                }}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: theme.colors.primaryFill },
+                ]}
+                testID="reset-submit-btn"
+              >
+                <Text
+                  style={[
+                    styles.primaryBtnText,
+                    { color: theme.colors.primaryFillText },
+                  ]}
+                >
+                  {busy ? '提交中…' : '确认重置密码'}
+                </Text>
+              </ScalePressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* 已登录修改密码弹窗 */}
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setChangeModalOpen(false)}
+        transparent
+        visible={changeModalOpen}
+      >
+        <Pressable
+          onPress={() => setChangeModalOpen(false)}
+          style={[styles.modalOverlay, { backgroundColor: theme.colors.overlay }]}
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            style={[
+              styles.modalSheet,
+              {
+                backgroundColor: theme.colors.bgElevated,
+                borderColor: theme.colors.cardBorder,
+              },
+            ]}
+            testID="account-change-password-modal"
+          >
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: theme.colors.text }]}>
+                修改登录密码
+              </Text>
+              <Pressable hitSlop={8} onPress={() => setChangeModalOpen(false)}>
+                <Text
+                  style={[styles.modalClose, { color: theme.colors.textSecondary }]}
+                >
+                  关闭
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.modalBody}>
+              <TextInput
+                onChangeText={(v) => {
+                  setChangeCurrentPassword(v);
+                  setChangeError(null);
+                }}
+                placeholder="当前密码"
+                placeholderTextColor={theme.colors.textTertiary}
+                secureTextEntry
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.colors.bgSecondary,
+                    borderColor: theme.colors.separator,
+                    color: theme.colors.text,
+                  },
+                ]}
+                testID="change-current-password-input"
+                value={changeCurrentPassword}
+              />
+
+              <TextInput
+                onChangeText={(v) => {
+                  setChangeNewPassword(v);
+                  setChangeError(null);
+                }}
+                placeholder="新密码（至少 8 位）"
+                placeholderTextColor={theme.colors.textTertiary}
+                secureTextEntry
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.colors.bgSecondary,
+                    borderColor: theme.colors.separator,
+                    color: theme.colors.text,
+                  },
+                ]}
+                testID="change-new-password-input"
+                value={changeNewPassword}
+              />
+
+              <TextInput
+                onChangeText={(v) => {
+                  setChangeConfirmPassword(v);
+                  setChangeError(null);
+                }}
+                placeholder="确认新密码"
+                placeholderTextColor={theme.colors.textTertiary}
+                secureTextEntry
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.colors.bgSecondary,
+                    borderColor: theme.colors.separator,
+                    color: theme.colors.text,
+                  },
+                ]}
+                testID="change-confirm-password-input"
+                value={changeConfirmPassword}
+              />
+
+              {changeError ? (
+                <Text
+                  style={[styles.modalError, { color: theme.colors.danger }]}
+                  testID="change-error-text"
+                >
+                  {changeError}
+                </Text>
+              ) : null}
+
+              <ScalePressable
+                disabled={busy}
+                onPress={() => {
+                  void handleSubmitChangePassword();
+                }}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: theme.colors.primaryFill },
+                ]}
+                testID="change-submit-btn"
+              >
+                <Text
+                  style={[
+                    styles.primaryBtnText,
+                    { color: theme.colors.primaryFillText },
+                  ]}
+                >
+                  {busy ? '提交中…' : '确认修改密码'}
+                </Text>
+              </ScalePressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </>
   );
 }
@@ -1073,5 +1598,55 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '700',
     lineHeight: 28,
+  },
+  forgotRow: {
+    alignItems: 'flex-end',
+    marginTop: -2,
+  },
+  forgotText: {
+    ...typography.footnote,
+    fontWeight: '600',
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    borderTopLeftRadius: radii.large,
+    borderTopRightRadius: radii.large,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingBottom: spacing.xxl,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+  },
+  modalHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: spacing.md,
+  },
+  modalTitle: {
+    ...typography.body,
+    fontWeight: '700',
+  },
+  modalClose: {
+    ...typography.subheadline,
+    fontWeight: '500',
+  },
+  modalBody: {
+    gap: spacing.sm,
+  },
+  modalCodeRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  modalHint: {
+    ...typography.caption,
+    fontWeight: '500',
+  },
+  modalError: {
+    ...typography.footnote,
+    fontWeight: '500',
   },
 });

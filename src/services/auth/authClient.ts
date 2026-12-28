@@ -11,6 +11,7 @@ import {
 } from '@/services/providers/openAICompatibleAdapter';
 import type { OpenAIToolDefinition } from '@/types/tools';
 import type { SecureKeyValueStore } from '@/services/security/apiKeyStore';
+import { useProviderStore } from '@/stores/providerStore';
 import { redact } from '@/utils/redact';
 
 /**
@@ -395,20 +396,89 @@ function parseApiErrorPayload(
   return { code, message: redact(message) };
 }
 
+export type EmailCodePurpose = 'login' | 'reset_password';
+
+export interface CloudEmailCodeSendResponse {
+  sent: boolean;
+  purpose: EmailCodePurpose;
+  cooldown_seconds: number;
+  expires_in_seconds: number;
+  message: string;
+  dev_code?: string;
+}
+
+export interface CloudPasswordResetResponse {
+  reset: boolean;
+  sessions_revoked: boolean;
+  message: string;
+}
+
+export interface CloudPasswordChangeResponse {
+  changed: boolean;
+  sessions_revoked: boolean;
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+  user: CloudQuota;
+}
+
+const BACKEND_ERROR_MESSAGES: Record<string, string> = {
+  otp_cooldown: '发送过于频繁，请稍后再试。',
+  otp_rate_limited: '发送次数过多，请稍后再试。',
+  otp_expired: '验证码已过期，请重新获取。',
+  otp_mismatch: '验证码错误，请检查后重试。',
+  otp_max_attempts: '验证码试错次数过多，请重新获取。',
+  otp_not_found: '请先获取邮箱验证码。',
+  otp_already_used: '验证码已失效，请重新获取。',
+  invalid_otp: '请输入 6 位数字邮箱验证码。',
+  password_unchanged: '新密码不能与当前密码相同。',
+  weak_password: '密码长度至少需要 8 位。',
+  invalid_password: '当前密码不正确。',
+  invalid_credentials: '账号未注册或凭据错误。',
+  user_banned: '该账号已被停用，请联系管理员。',
+  login_rate_limited: '登录尝试过于频繁，请稍后再试。',
+  daily_otp_cap_reached: '今日验证码发送已达上限，请明日再试。',
+};
+
 function mapHttpToAuthError(status: number, code: string, message: string): AuthError {
   if (status === 402 || code === 'insufficient_credits') {
     return new CloudInsufficientCreditsError(message);
   }
+  const cleanCode = (code || '').trim().toLowerCase();
+  const mappedMsg =
+    (message && !/^请求失败（HTTP \d+）$/.test(message) ? message : null) ??
+    BACKEND_ERROR_MESSAGES[cleanCode] ??
+    message;
+
   if (status === 401) {
-    return new AuthError('UNAUTHORIZED', message || '登录已失效，请重新登录。', status);
+    return new AuthError(
+      'UNAUTHORIZED',
+      mappedMsg || BACKEND_ERROR_MESSAGES[cleanCode] || '登录已失效，请重新登录。',
+      status,
+    );
   }
   if (status === 403) {
-    return new AuthError('FORBIDDEN', message || '没有权限执行该操作。', status);
+    return new AuthError(
+      'FORBIDDEN',
+      mappedMsg || BACKEND_ERROR_MESSAGES[cleanCode] || '没有权限执行该操作。',
+      status,
+    );
   }
   if (status === 409) {
-    return new AuthError('CONFLICT', message || '账号已存在或状态冲突。', status);
+    return new AuthError(
+      'CONFLICT',
+      mappedMsg || BACKEND_ERROR_MESSAGES[cleanCode] || '账号已存在或状态冲突。',
+      status,
+    );
   }
-  return new AuthError('UNKNOWN', message, status);
+  return new AuthError(
+    'UNKNOWN',
+    BACKEND_ERROR_MESSAGES[cleanCode] && /^请求失败（HTTP \d+）$/.test(message)
+      ? BACKEND_ERROR_MESSAGES[cleanCode]!
+      : mappedMsg || BACKEND_ERROR_MESSAGES[cleanCode] || `请求失败（HTTP ${status}）`,
+    status,
+  );
 }
 
 // ------------------------------------------------------------------ Client Implementation
@@ -543,6 +613,7 @@ export class JarvisHubClient {
     const selectedModelId = savedModel?.trim() || null;
 
     if (!accessToken) {
+      useProviderStore.getState().clearCloudModels();
       this.setSnapshot({
         hydrated: true,
         loggedIn: false,
@@ -611,6 +682,7 @@ export class JarvisHubClient {
       const refreshToken = await this.getRefreshToken();
       if (!refreshToken) {
         await this.clearTokens();
+        useProviderStore.getState().clearCloudModels();
         this.setSnapshot({ loggedIn: false, quota: null, models: [] });
         return null;
       }
@@ -629,6 +701,7 @@ export class JarvisHubClient {
         return res.access_token;
       } catch {
         await this.clearTokens();
+        useProviderStore.getState().clearCloudModels();
         this.setSnapshot({ loggedIn: false, quota: null, models: [] });
         return null;
       } finally {
@@ -703,6 +776,102 @@ export class JarvisHubClient {
       method: 'POST',
       body: JSON.stringify({ email: email.trim(), purpose }),
     });
+  }
+
+  /** 发送 6 位邮箱验证码（用途：login / reset_password）。 */
+  async sendEmailCode(
+    email: string,
+    purpose: EmailCodePurpose,
+    turnstileToken?: string,
+  ): Promise<CloudEmailCodeSendResponse> {
+    return this.publicJson<CloudEmailCodeSendResponse>('/v1/auth/email-code/send', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: email.trim(),
+        purpose,
+        ...(turnstileToken ? { turnstileToken } : {}),
+      }),
+    });
+  }
+
+  /** 邮箱验证码登录：与密码登录走完全一致的会话持久化与云端模型同步链路。 */
+  async loginWithEmailCode(input: {
+    email: string;
+    code: string;
+    deviceFingerprint?: string;
+    platform?: string;
+  }): Promise<CloudQuota> {
+    const res = await this.publicJson<{
+      access_token: string;
+      refresh_token?: string;
+      user?: CloudQuota;
+    }>('/v1/auth/login-code', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: input.email.trim(),
+        code: input.code.trim(),
+        ...(input.deviceFingerprint
+          ? { deviceFingerprint: input.deviceFingerprint }
+          : {}),
+        platform: input.platform ?? 'mobile',
+      }),
+    });
+    await this.saveTokens(res.access_token, res.refresh_token ?? null);
+    this.setSnapshot({ hydrated: true, loggedIn: true });
+    const [quota] = await Promise.all([
+      this.getQuota().catch(() => res.user ?? null),
+      this.listCloudModels().catch(() => []),
+    ]);
+    if (!quota) {
+      throw new AuthError('UNKNOWN', '登录成功但无法读取账户额度信息。');
+    }
+    return quota;
+  }
+
+  /** 忘记密码重置（校验 reset_password 验证码并吊销所有旧会话）。 */
+  async resetPasswordWithEmailCode(input: {
+    email: string;
+    code: string;
+    newPassword: string;
+  }): Promise<CloudPasswordResetResponse> {
+    return this.publicJson<CloudPasswordResetResponse>('/v1/auth/password/reset', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: input.email.trim(),
+        code: input.code.trim(),
+        newPassword: input.newPassword,
+      }),
+    });
+  }
+
+  /** 已登录修改密码：吊销其他旧设备会话，并用返回的最新 token 替换当前本地持久化会话。 */
+  async changePassword(input: {
+    currentPassword: string;
+    newPassword: string;
+    deviceFingerprint?: string;
+    platform?: string;
+  }): Promise<CloudPasswordChangeResponse> {
+    const res = await this.authedJson<CloudPasswordChangeResponse>(
+      '/v1/auth/password/change',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: input.currentPassword,
+          newPassword: input.newPassword,
+          ...(input.deviceFingerprint
+            ? { deviceFingerprint: input.deviceFingerprint }
+            : {}),
+          platform: input.platform ?? 'mobile',
+        }),
+      },
+    );
+    if (res.access_token) {
+      await this.saveTokens(res.access_token, res.refresh_token ?? null);
+    }
+    if (res.user) {
+      this.setSnapshot({ hydrated: true, loggedIn: true, quota: res.user });
+    }
+    return res;
   }
 
   async registerCloud(input: {
@@ -781,6 +950,7 @@ export class JarvisHubClient {
       // 即使远端注销失败，本地也必须彻底清理令牌
     }
     await this.clearTokens();
+    useProviderStore.getState().clearCloudModels();
     this.setSnapshot({
       loggedIn: false,
       quota: null,
@@ -803,6 +973,7 @@ export class JarvisHubClient {
       },
     );
     await this.clearTokens();
+    useProviderStore.getState().clearCloudModels();
     this.setSnapshot({
       loggedIn: false,
       quota: null,
@@ -876,6 +1047,7 @@ export class JarvisHubClient {
       models: list,
       selectedModelId: nextSelected,
     });
+    useProviderStore.getState().syncCloudModels(list, { loggedIn: true });
     return list;
   }
 
@@ -1151,6 +1323,28 @@ export function useCloudSession(): CloudSessionSnapshot {
 export type AuthClient = {
   register(input: RegisterInput): Promise<AuthSession>;
   login(input: LoginInput): Promise<AuthSession>;
+  sendEmailCode(
+    email: string,
+    purpose: EmailCodePurpose,
+    turnstileToken?: string,
+  ): Promise<CloudEmailCodeSendResponse>;
+  loginWithEmailCode(input: {
+    email: string;
+    code: string;
+    deviceFingerprint?: string;
+    platform?: string;
+  }): Promise<AuthSession>;
+  resetPasswordWithEmailCode(input: {
+    email: string;
+    code: string;
+    newPassword: string;
+  }): Promise<CloudPasswordResetResponse>;
+  changePassword(input: {
+    currentPassword: string;
+    newPassword: string;
+    deviceFingerprint?: string;
+    platform?: string;
+  }): Promise<AuthSession>;
   logout(refreshToken: string | null): Promise<void>;
   me(accessToken: string): Promise<AuthUser>;
   listUsers(accessToken: string, cursor?: string): Promise<UserListPage>;
@@ -1190,6 +1384,30 @@ export const authClient: AuthClient = {
       accessToken,
       refreshToken,
       user: quotaToAuthUser(quota),
+    };
+  },
+  sendEmailCode: async (email, purpose, turnstileToken) => {
+    return jarvisHubClient.sendEmailCode(email, purpose, turnstileToken);
+  },
+  loginWithEmailCode: async (input) => {
+    const quota = await jarvisHubClient.loginWithEmailCode(input);
+    const accessToken = (await jarvisHubClient.getAccessToken()) ?? '';
+    const refreshToken = await jarvisHubClient.getRefreshToken();
+    return {
+      accessToken,
+      refreshToken,
+      user: quotaToAuthUser(quota),
+    };
+  },
+  resetPasswordWithEmailCode: async (input) => {
+    return jarvisHubClient.resetPasswordWithEmailCode(input);
+  },
+  changePassword: async (input) => {
+    const res = await jarvisHubClient.changePassword(input);
+    return {
+      accessToken: res.access_token,
+      refreshToken: res.refresh_token ?? null,
+      user: quotaToAuthUser(res.user),
     };
   },
   logout: async () => {
