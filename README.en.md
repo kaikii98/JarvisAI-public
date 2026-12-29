@@ -7,11 +7,11 @@
 **Smarter · Safer · More Valuable Local-First Personal AI Assistant**
 
 [![Stars](https://img.shields.io/github/stars/marcuslong0618/JarvisAI-public?style=flat-square&logo=github&label=Stars)](https://github.com/marcuslong0618/JarvisAI-public/stargazers)
-[![Models](https://img.shields.io/badge/Models-GPT--6.2_Astra_%7C_Claude_Haiku_5.5_%7C_Claude_Sonnet_5.5_%7C_Qwen4--Max_%7C_DeepSeek_V4.1_Flash-8A2BE2?style=flat-square)](#release-history)
-[![Version](https://img.shields.io/badge/Version-3.1.0-blue?style=flat-square)](#release-history)
+[![Models](https://img.shields.io/badge/Models-GPT--6.3_Astra_%7C_GPT--6.2_Sol_%7C_Claude_Opus_5.6_%7C_Gemini_4_Carbon_%7C_DeepSeek_V4.1_Flash-8A2BE2?style=flat-square)](#release-history)
+[![Version](https://img.shields.io/badge/Version-3.2.2_Beta1-blue?style=flat-square)](#release-history)
 [![Cloud](https://img.shields.io/badge/Cloud-V1.0.0_(closed--source)-2ea44f?style=flat-square)](#4-connect-to-the-cloud-commercial-service-optional-client-side)
 
-[![iOS](https://img.shields.io/badge/iOS-Expo_Go-000000?style=flat-square&logo=apple&logoColor=white)](#quick-start)
+[![Mobile](https://img.shields.io/badge/Mobile-Android_%26_iOS-000000?style=flat-square&logo=android&logoColor=white)](#quick-start)
 [![React Native](https://img.shields.io/badge/React_Native-0.88-61DAFB?style=flat-square&logo=react&logoColor=black)](#quick-start)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square&logo=typescript&logoColor=white)](#quick-start)
 [![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)](#quick-start)
@@ -24,14 +24,24 @@
 
 </div>
 
+> **Beta & Quick Links**: **Android Round-1 Beta opens 2026-12-29 12:00 CST (150 seats)** | [Pre-register](https://www.trumpcard.cn) | [Android APK](https://github.com/marcuslong0618/JarvisAI-public/releases/download/android-v3.1.0/JarvisAI-3.1.0-android-release.apk) | [Mini-Linux Plugin APK](https://github.com/marcuslong0618/jarvis-minilinux-plugin/releases/download/v0.1.0/jarvis-minilinux-plugin-v0.1.0-arm64-v8a.apk) | QQ Group: `678591767`
+
 > The preview image is a conceptual design; the cloud account system is served by the closed-source commercial V1, while some showcased features (such as proactive reminders and real-time voice) are still planned or in development.
 
 **JarvisAI** is a local-first, cross-device personal AI hub built as an **open-source monorepo for the mobile Expo App and the lightweight Windows/macOS native desktop client, plus a separate closed-source cloud service**:
 
-- **Mobile App (iOS / Android, 100% Expo Go compatible)**: React Native 0.88 + Expo SDK 58 + TypeScript; full-screen immersive chat with a left slide-out drawer (including a dedicated **File Manager** screen and avatar-to-Settings button); built-in **JAI Agent Hub** (fast/primary model-tier routing, hardcoded `L0-L3` approval gate, 3-state autonomous web search with `web_search → web_fetch` 2-step deep read, 8 native Generative UI cards, zero-key market/weather/local-calc tools, and desktop file search & controlled ops tools); supports download-free HTTP 206 native streaming and external handoff to **Infuse / VLC / nPlayer / SenPlayer** plus system sharing; offline JME memory store with `expo-secure-store` credentials and single-toggle LAN desktop pairing.
-- **Desktop Client (macOS & Windows native apps, `desktop/`)**: Tauri 2 (native window + system tray) + embedded Python FastAPI daemon + React console; includes a full built-in JME memory engine (supporting read-only import from legacy `jme.db`), **CC Switch** read-only cost governance (strictly blocking reads of secret fields), unified desktop model management and two-way sync, automatic discovery of local agent projects and session histories (`OpenCode` / `Claude Code` / `Codex` / `DSH`), **Cross-Platform (macOS & Windows) File Search & HTTP 206 Streaming Engine** (path whitelist & traversal guard, 4-hour single-file tokens), **Controlled System Ops** (macOS Trash / Windows Recycle Bin cleanup with zero hard deletes, SSRF-guarded downloads, parameterized `brew` / `winget` install), and a **macOS Permissions Guide** with restart-resume.
-- **Cloud Commercial Service (JarvisHub V1.0.0, closed source)**: All four client platforms (iOS / Android / macOS / Windows) are 100% open source (`Apache-2.0`) and support local Bring-Your-Own-Key (BYOK) offline or LAN usage; users may optionally connect to the official closed-source **JarvisHub** cloud service for zero-config credit-based models, email-OTP auth, CDK redemption, multi-device sync, and the commercial LLM gateway. **Its server-side implementation and admin console are proprietary and are not part of this repository, nor licensed with it** (see [NOTICE](NOTICE)). Both desktop **Settings → Account & Credits** and mobile **Drawer / Settings → Account & Credits** connect directly.
-- **Standalone Open-Source Memory Ecosystem**: The standalone memory infrastructure for third-party AI applications has been extracted to the open-source repository [JarvisMind](https://github.com/marcuslong0618/JarvisMind) (MIT).
+- **📱 Mobile App (Android / iOS, Display `3.2.2 Beta1`)**:
+  - JS interaction layer remains Expo Go compatible; Android supports **self-hosted OTA hot updates (no APK reinstall, SHA-256 verification & automatic rollback)**.
+  - Paired with the standalone GPLv2 plugin **`jarvis-minilinux-plugin v0.1.0`** (PRoot + Alpine, built-in Python 3.12 / Node 22 / Git) and **one-tap full-screen HTML preview modal in chat**.
+  - 4-layer provider & model management refactor: default model for new chats, editable/deletable/batch-paste preset model IDs, per-model parameter tuning, PIN-encrypted token sharing, and an in-chat floating model & thinking-level switcher.
+  - Account & cost UX: email-OTP login, forgot-password reset, and in-app password change; dedicated collapsible **Credit Usage Breakdown** on the Cost page; API keys stored in native secure storage (Android Keystore / iOS Keychain).
+- **🖥️ Desktop Client (macOS / Windows `v3.2.2`)**:
+  - Tauri 2 + embedded Python FastAPI daemon with integrated **Codex Sidecar** workbench (L0–L3 tiered approvals).
+  - Cross-platform file search × file manager fusion (Dry-Run batch organization and Trash/Recycle Bin safe delete, zero silent hard deletes) + **4 built-in open-source productivity Skills**.
+  - Supports remote mobile connection to search desktop files and dispatch Codex tasks.
+- **☁️ Cloud Service (JarvisHub, closed source)**:
+  - All four client platforms are 100% open source (`Apache-2.0`) with offline/custom-key BYOK support; optionally connect to the closed-source **JarvisHub** for zero-config credits, OTP auth, multi-device sync, and the commercial LLM gateway (see [NOTICE](NOTICE)).
+- **🧠 Standalone Open-Source Memory Ecosystem**: The standalone memory infrastructure for third-party AI applications is hosted at [JarvisMind](https://github.com/marcuslong0618/JarvisMind) (MIT).
 
 > Everything on this page reflects the current repository code and verified test runs; unimplemented features are never presented as implemented.
 
