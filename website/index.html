@@ -1,332 +1,317 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="dark scroll-smooth">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JarvisAI — 开源跨端个人 AI 中枢 · 2027.01.11 内测预注册开启</title>
-  <meta name="description" content="JarvisAI 是开源跨端个人 AI 中枢，2027 年 1 月 11 日正式开启内测。立即预注册前 150 名最高送 200 积分与旗舰模型体验权益。" />
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="JarvisAI — 开源跨端个人 AI 中枢 · 2027.01.11 内测预注册开启" />
-  <meta property="og:description" content="2027 年 1 月 11 日正式开启内测，前 150 名最高立送 200 积分与专属模型体验权益，全员尊享未来正式版永久 7 折。" />
-  <meta property="og:url" content="https://trumpcard.cn/" />
-  <meta name="theme-color" content="#000000" />
+  <title>JarvisAI — 开源跨端个人 AI 中枢 · 开放不删档内测中</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261227h" />
-  <script defer src="./config.js?v=20261227h"></script>
-  <script defer src="./app.js?v=20261227h"></script>
+  <script src="./config.js"></script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+      background-color: #050505;
+      color: #f4f4f5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .surface-card {
+      background-color: #0c0c0c;
+      border: 1px solid #202022;
+    }
+    .surface-card-muted {
+      background-color: #090909;
+      border: 1px solid #1a1a1c;
+    }
+    .surface-card-highlight {
+      background-color: #0e0e0f;
+      border: 1.5px solid #e4e4e7;
+    }
+    .pill-btn-primary {
+      background-color: #ffffff;
+      color: #09090b;
+      border: 1px solid #ffffff;
+      transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+    }
+    .pill-btn-primary:hover {
+      background-color: #e4e4e7;
+    }
+    .pill-btn-secondary {
+      background-color: transparent;
+      color: #f4f4f5;
+      border: 1px solid #2e2e32;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .pill-btn-secondary:hover {
+      border-color: #71717a;
+      background-color: #141416;
+    }
+    .input-field {
+      background-color: #09090a;
+      border: 1px solid #27272a;
+      color: #fafafa;
+      transition: border-color 0.15s ease;
+    }
+    .input-field:focus {
+      outline: none;
+      border-color: #a1a1aa;
+    }
+    .toast-enter {
+      animation: toastSlide 0.2s ease-out forwards;
+    }
+    @keyframes toastSlide {
+      from { opacity: 0; transform: translate(-50%, 10px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+  </style>
 </head>
-<body>
-  <header class="nav">
-    <div class="nav-inner">
-      <a href="#top" class="brand">
-        <span class="brand-mark">J</span>
+<body class="min-h-screen selection:bg-white selection:text-black">
+  <!-- Top Sticky Navigation -->
+  <header class="sticky top-0 z-40 border-b border-zinc-900 bg-[#050505]/90 backdrop-blur">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+      <a href="#top" class="flex items-center gap-2.5 text-sm font-semibold tracking-tight text-white">
+        <span class="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-700 bg-zinc-900 text-xs font-bold text-white">J</span>
         <span>JarvisAI</span>
       </a>
-      <nav class="nav-links" aria-label="主导航">
-        <a href="#perks" data-i18n="nav_perks">预注册福利</a>
-        <a href="#register" data-i18n="nav_register">立即预注册</a>
-        <a href="#features" data-i18n="nav_features">最新功能</a>
-        <a href="#timeline" data-i18n="nav_timeline">开发历程</a>
-        <a href="#roadmap" data-i18n="nav_roadmap">未来规划</a>
-        <a href="#downloads" data-i18n="nav_downloads">四端下载</a>
-        <a href="https://github.com/marcuslong0618/JarvisAI-public" target="_blank" rel="noopener noreferrer">GitHub</a>
+
+      <nav class="hidden items-center gap-6 text-xs text-zinc-400 md:flex">
+        <a href="#register" class="transition hover:text-white">立即注册</a>
+        <a href="#tiers" class="transition hover:text-white">权益说明</a>
+        <a href="#features" class="transition hover:text-white">最新功能</a>
+        <a href="#timeline" class="transition hover:text-white">开发历程</a>
+        <a href="#clients" class="transition hover:text-white">四端客户端</a>
       </nav>
-      <div class="nav-actions">
-        <button type="button" class="lang-btn" id="langToggle">EN</button>
-        <button type="button" class="btn btn-primary btn-sm" id="navCta" data-i18n="nav_cta">抢占内测名额</button>
+
+      <div class="flex items-center gap-2">
+        <a href="https://console.trumpcard.cn" target="_blank" rel="noopener noreferrer" class="pill-btn-secondary hidden rounded-full px-3.5 py-1.5 text-xs font-medium sm:inline-flex">
+          用户中控台
+        </a>
+        <a href="#register" class="pill-btn-primary rounded-full px-4 py-1.5 text-xs font-semibold">
+          立即注册
+        </a>
+        <button id="mobileMenuBtn" type="button" aria-label="展开导航菜单" class="pill-btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full md:hidden">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Nav Drawer -->
+    <div id="mobileMenu" class="hidden border-t border-zinc-900 bg-[#080808] px-4 py-3 md:hidden">
+      <div class="flex flex-col gap-2.5 text-sm text-zinc-300">
+        <a href="#register" class="mobile-nav-link py-1 hover:text-white">立即注册</a>
+        <a href="#tiers" class="mobile-nav-link py-1 hover:text-white">权益说明</a>
+        <a href="#features" class="mobile-nav-link py-1 hover:text-white">最新功能</a>
+        <a href="#timeline" class="mobile-nav-link py-1 hover:text-white">开发历程</a>
+        <a href="#clients" class="mobile-nav-link py-1 hover:text-white">四端客户端</a>
+        <a href="https://console.trumpcard.cn" target="_blank" rel="noopener noreferrer" class="py-1 text-white underline underline-offset-4">打开用户中控台 →</a>
       </div>
     </div>
   </header>
 
   <main id="top">
-    <!-- Hero -->
-    <section class="hero">
-      <div class="container">
-        <div class="hero-center">
-          <div class="pill">
-            <span class="pill-dot"></span>
-            <span data-i18n="hero_pill">首测限量 150 人 · 桌面端 v3.2.2 · Android v4.0 预览 · iOS v3.2+ 轻量版 · 2027.01.11 正式开启内测</span>
-          </div>
-          <h1 data-i18n="hero_title">开源跨端个人 AI 中枢</h1>
-          <p class="hero-sub" data-i18n="hero_sub">
-            内测上线时间已定档 <strong>2027 年 1 月 11 日</strong>，<strong>首测仅限前 150 名（满额即止）</strong>。立即预注册即送 <strong>200 积分（约合 1,000 万 Token）</strong> 与稀缺旗舰模型体验权益；全员尊享 <strong>内测用户称号</strong> 及 <strong>未来正式版永久 7 折</strong>。
-          </p>
-          <div class="countdown-strip" aria-label="内测上线倒计时">
-            <span data-i18n="cd_label">内测正式上线：<strong>2027-01-11 00:00 (UTC+8)</strong></span>
-            <span class="countdown-digits" id="launchCountdown">计算中...</span>
-          </div>
-          <div class="hero-cta">
-            <button type="button" class="btn btn-primary" id="heroRegisterBtn" data-i18n="hero_btn_primary">立即预注册 · 领 200 积分 →</button>
-            <a href="#perks" class="btn btn-secondary" data-i18n="hero_btn_secondary">查看分级内测席位</a>
-          </div>
-          <div class="hero-meta">
-            <span data-i18n="meta_1">客户端 Apache-2.0 开源 · 云端独立托管</span>
-            <span data-i18n="meta_2">桌面端 v3.2.2 · Android v4.0 预览 · iOS v3.2+ 轻量版</span>
-            <span data-i18n="meta_3">单设备与单 IP 限注册 1 个账号（IP 经加盐哈希脱敏，不存明文）</span>
-            <button type="button" class="qq-inline-btn copy-qq-btn" data-i18n="meta_qq">官方 QQ 交流群：678591767（点击复制）</button>
-            <a href="https://github.com/marcuslong0618/JarvisAI-public" target="_blank" rel="noopener noreferrer" data-i18n="meta_github">GitHub 开源仓库 →</a>
-          </div>
-        </div>
+    <!-- Hero Section -->
+    <section class="mx-auto max-w-5xl px-4 pb-16 pt-14 text-center sm:px-6 sm:pt-20">
+      <div class="inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-950 px-4 py-1.5 text-xs text-zinc-300">
+        <span class="h-1.5 w-1.5 rounded-full bg-white"></span>
+        <span>开放不删档内测中 · 新注册即送 50 积分 · 开放 API 平台已上线</span>
+      </div>
 
-        <!-- Live Seat Counter -->
-        <div class="seat-bar" aria-label="实时预注册名额">
-          <div class="seat-item">
-            <div class="seat-label" data-i18n="stat_total_label">首测限量 150 人 · 已预注册</div>
-            <div class="seat-value"><span id="statTotal">—</span><small id="statTotalCap" data-i18n="unit_people_cap">/ 150 位</small></div>
-            <div class="seat-note" id="statRemainNote" data-i18n="stat_total_note">满额即止 · 实时锁定</div>
-          </div>
-          <div class="seat-item">
-            <div class="seat-label" data-i18n="stat_t1_label">第 1–20 名 · 首发席位</div>
-            <div class="seat-value"><span id="statTier1">—</span><small data-i18n="stat_t1_unit">/ 20 剩余</small></div>
-            <div class="seat-note" data-i18n="stat_t1_note">200 积分 + 全系 8 款模型</div>
-          </div>
-          <div class="seat-item">
-            <div class="seat-label" data-i18n="stat_t2_label">第 21–150 名 · 先锋席位</div>
-            <div class="seat-value"><span id="statTier2">—</span><small data-i18n="stat_t2_unit">/ 130 剩余</small></div>
-            <div class="seat-note" data-i18n="stat_t2_note">200 积分 + 6 款主力模型</div>
-          </div>
-          <div class="seat-item">
-            <div class="seat-label" data-i18n="stat_all_label">全员共享权益</div>
-            <div class="seat-value" data-i18n="stat_all_val">7 折 <small>永久</small></div>
-            <div class="seat-note" data-i18n="stat_all_note">专属「内测用户」称号</div>
-          </div>
+      <h1 class="mt-7 text-4xl font-bold tracking-tight text-white sm:text-6xl">
+        开源跨端个人 AI 中枢
+      </h1>
+
+      <p class="mx-auto mt-5 max-w-2xl text-sm leading-relaxed text-zinc-400 sm:text-base">
+        现已开放不删档内测（与公测一致），所有用户均可直接注册使用，账号与数据长期保留。新注册即送
+        <span class="font-semibold text-white">50 积分</span>，支持四端客户端与
+        <span class="font-semibold text-white">开放 API Key</span> 双模式调用。
+      </p>
+
+      <!-- Static Live Status Bar (replaces old countdown) -->
+      <div class="mx-auto mt-7 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-full border border-zinc-800 bg-zinc-950 px-5 py-2 text-xs text-zinc-300">
+        <span class="text-zinc-500">当前状态</span>
+        <span class="font-medium text-white">不删档内测已全面开放 · 即注册即用</span>
+        <span class="hidden text-zinc-700 sm:inline">|</span>
+        <a href="https://console.trumpcard.cn" target="_blank" rel="noopener noreferrer" class="font-medium text-zinc-200 underline decoration-zinc-600 underline-offset-4 hover:text-white">
+          console.trumpcard.cn →
+        </a>
+      </div>
+
+      <!-- Primary CTAs -->
+      <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+        <a href="#register" class="pill-btn-primary rounded-full px-6 py-3 text-sm font-semibold">
+          立即注册 · 领 50 积分 →
+        </a>
+        <a href="https://console.trumpcard.cn" target="_blank" rel="noopener noreferrer" class="pill-btn-secondary rounded-full px-6 py-3 text-sm font-medium">
+          打开用户中控台
+        </a>
+      </div>
+
+      <!-- Sub-meta links -->
+      <div class="mt-8 flex flex-col items-center gap-2 text-xs text-zinc-500">
+        <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+          <span>客户端 Apache-2.0 开源 · 云端独立托管</span>
+          <span>桌面端 v3.2.2 · Android v4.0 预览 · iOS v3.2+ 轻量版</span>
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+          <span>单设备与单 IP 限注册 1 个账号（IP 经加盐哈希脱敏，不存明文）</span>
+          <button type="button" data-copy-qq class="text-zinc-300 underline decoration-zinc-600 underline-offset-4 transition hover:text-white">
+            官方 QQ 交流群：678591767（点击复制）
+          </button>
+        </div>
+        <a href="#clients" class="mt-1 text-zinc-400 transition hover:text-white">
+          GitHub 开源仓库 →
+        </a>
+      </div>
+
+      <!-- 4-Card Live Stats Grid -->
+      <div class="mt-12 grid grid-cols-1 gap-3 text-left sm:grid-cols-2 lg:grid-cols-4">
+        <div class="surface-card-highlight rounded-2xl p-5">
+          <div class="text-xs text-zinc-400">新用户注册福利</div>
+          <div class="mt-2 text-2xl font-bold tracking-tight text-white">50 <span class="text-sm font-normal text-zinc-300">积分</span></div>
+          <div class="mt-1.5 text-xs text-zinc-300">注册即刻到账，全端即开即用</div>
+        </div>
+        <div class="surface-card rounded-2xl p-5">
+          <div class="text-xs text-zinc-500">开放注册</div>
+          <div class="mt-2 text-2xl font-bold tracking-tight text-white">不限名额</div>
+          <div class="mt-1.5 text-xs text-zinc-400">开放不删档内测，无需邀请码</div>
+        </div>
+        <div class="surface-card rounded-2xl p-5">
+          <div class="text-xs text-zinc-500">数据与余额</div>
+          <div class="mt-2 text-2xl font-bold tracking-tight text-white">不删档</div>
+          <div class="mt-1.5 text-xs text-zinc-400">账号、积分与记录长期保留</div>
+        </div>
+        <div class="surface-card rounded-2xl p-5">
+          <div class="text-xs text-zinc-500">调用方式</div>
+          <div class="mt-2 text-2xl font-bold tracking-tight text-white">双模式</div>
+          <div class="mt-1.5 text-xs text-zinc-400">四端客户端 + 开放 API Key</div>
         </div>
       </div>
     </section>
 
-    <!-- Tiered Beta Seats -->
-    <section class="section" id="perks">
-      <div class="container">
-        <div class="section-head">
+    <!-- Registration Section -->
+    <section id="register" class="mx-auto max-w-6xl border-t border-zinc-900 px-4 py-16 sm:px-6">
+      <div class="text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-500">OPEN BETA REGISTRATION</div>
+      <h2 class="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">立即注册 · 领 50 积分</h2>
+      <p class="mt-2 text-sm text-zinc-400">
+        通过邮箱验证码 30 秒完成建号，桌面端、手机端与用户中控台共用同一 JarvisHub 账号与积分余额。
+      </p>
+
+      <div class="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <!-- Left: Registration Form -->
+        <div class="surface-card rounded-2xl p-6 lg:col-span-7">
+          <div class="rounded-xl border border-zinc-800 bg-zinc-950 p-4">
+            <div class="text-sm font-semibold text-white">
+              开放不删档内测进行中 · 新注册即送 50 积分
+            </div>
+            <p class="mt-1.5 text-xs leading-relaxed text-zinc-400">
+              注册完成后即可直接登录四端客户端与用户中控台（console.trumpcard.cn），账号、余额与使用记录长期保留，无需等待。
+            </p>
+          </div>
+
+          <form id="registerForm" class="mt-5 space-y-4" novalidate>
+            <input id="hp-website" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;" />
+            <input id="hp-field" name="hp_field" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;" />
+            <div>
+              <label for="regEmail" class="mb-1.5 block text-xs font-medium text-zinc-300">邮箱地址</label>
+              <input id="regEmail" type="email" required placeholder="you@example.com" class="input-field w-full rounded-xl px-3.5 py-2.5 text-sm" />
+            </div>
+
+            <div>
+              <label for="regCaptcha" class="mb-1.5 block text-xs font-medium text-zinc-300">人机算术验证</label>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="regCaptcha" type="text" inputmode="numeric" required placeholder="输入右侧计算结果" class="input-field min-w-0 flex-1 rounded-xl px-3.5 py-2.5 text-sm" />
+                <button id="captchaImgBtn" type="button" title="点击刷新验证码" aria-label="刷新图形验证码" class="flex h-10 min-w-[120px] items-center justify-center overflow-hidden rounded-xl border border-zinc-800 bg-[#0a0a0a] px-1 select-none">
+                  <img id="captchaImg" alt="算术验证码" class="hidden h-9 w-auto object-contain" />
+                  <span id="captchaLoading" class="px-3 font-mono text-xs text-zinc-400">加载中...</span>
+                </button>
+                <button id="refreshCaptchaBtn" type="button" class="pill-btn-secondary h-10 rounded-xl px-3.5 text-xs font-medium">
+                  换一张
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label for="regOtp" class="mb-1.5 block text-xs font-medium text-zinc-300">6 位邮箱验证码</label>
+              <div class="flex items-center gap-2">
+                <input id="regOtp" type="text" maxlength="6" inputmode="numeric" required placeholder="输入收到的 6 位数字验证码" class="input-field min-w-0 flex-1 rounded-xl px-3.5 py-2.5 text-sm" />
+                <button id="sendOtpBtn" type="button" class="pill-btn-secondary h-10 shrink-0 rounded-xl px-4 text-xs font-medium">
+                  获取邮箱验证码
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label for="regPassword" class="mb-1.5 block text-xs font-medium text-zinc-300">设置密码（至少 8 位）</label>
+              <input id="regPassword" type="password" minlength="8" required placeholder="至少 8 位字符，建议包含字母与数字" class="input-field w-full rounded-xl px-3.5 py-2.5 text-sm" />
+            </div>
+
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label for="regNickname" class="mb-1.5 block text-xs font-medium text-zinc-300">昵称（选填）</label>
+                <input id="regNickname" type="text" placeholder="例如：Marcus" class="input-field w-full rounded-xl px-3.5 py-2.5 text-sm" />
+              </div>
+              <div>
+                <label for="regInviteCode" class="mb-1.5 block text-xs font-medium text-zinc-300">邀请码（选填）</label>
+                <input id="regInviteCode" type="text" maxlength="16" placeholder="好友邀请码，通过链接访问自动填入" class="input-field w-full rounded-xl px-3.5 py-2.5 font-mono text-sm uppercase" />
+              </div>
+            </div>
+
+            <div id="formFeedback" class="hidden rounded-xl border px-3.5 py-2.5 text-xs"></div>
+
+            <button id="submitBtn" type="submit" class="pill-btn-primary w-full rounded-full py-3 text-sm font-semibold">
+              立即注册并领取 50 积分
+            </button>
+
+            <p class="text-[11px] leading-relaxed text-zinc-500">
+              隐私说明：邮箱仅用于验证码校验与登录，IP 与设备指纹仅存不可逆加盐哈希，绝不存储明文。
+            </p>
+          </form>
+        </div>
+
+        <!-- Right: Onboarding Steps -->
+        <div class="surface-card flex flex-col justify-between rounded-2xl p-6 lg:col-span-5">
           <div>
-            <div class="section-eyebrow">TIERED BETA SEATS</div>
-            <h2 class="section-title" data-i18n="perks_title">分级内测席位</h2>
-            <p class="section-desc" data-i18n="perks_desc">按服务端原子顺序号自动判定名次，积分注册即刻到账，名额先到先得。</p>
-          </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="perksJumpBtn" data-i18n="perks_jump">去锁定我的名次 ↓</button>
-        </div>
+            <div class="text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-500">ONBOARDING</div>
+            <h3 class="mt-1.5 text-lg font-bold text-white">注册权益与上手指南</h3>
 
-        <div class="tiers-grid">
-          <!-- Tier 1 -->
-          <article class="tier-card featured">
-            <div>
-              <div class="tier-top">
-                <span class="tier-badge" data-i18n="t1_badge">首发限量</span>
-                <span class="tier-rank">RANK #01 – #20</span>
-              </div>
-              <div class="tier-credits">200 <span class="tier-credits-unit" data-i18n="unit_credits">积分</span></div>
-              <div class="tier-token-eq" data-i18n="t1_eq">约合 1,000 万 Token 免费额度</div>
-              <div class="tier-model-box">
-                <div class="tier-model-k" data-i18n="gift_model">专属开放模型范围</div>
-                <div class="tier-model-v" data-i18n="t1_model_v">全系 8 款（独享 GPT-6.3 Astra + Claude Opus 5.6）</div>
-              </div>
-              <ul class="tier-list">
-                <li><span class="check-dot"></span><span data-i18n="t1_l1">#01–#20 首发专属席位</span></li>
-                <li><span class="check-dot"></span><span data-i18n="t1_l2">独享旗舰 GPT-6.3 Astra 与 Claude Opus 5.6</span></li>
-                <li><span class="check-dot"></span><span data-i18n="t1_l3">完整解锁全系 8 款官方云端模型</span></li>
-              </ul>
-            </div>
-            <div class="progress-wrap">
-              <div class="progress-meta">
-                <span data-i18n="remaining_label">剩余席位</span>
-                <span id="barTier1Text">20 / 20</span>
-              </div>
-              <div class="progress-track"><div class="progress-fill" id="barTier1Fill"></div></div>
-            </div>
-          </article>
-
-          <!-- Tier 2 -->
-          <article class="tier-card">
-            <div>
-              <div class="tier-top">
-                <span class="tier-badge" data-i18n="t2_badge">早期先锋</span>
-                <span class="tier-rank">RANK #21 – #150</span>
-              </div>
-              <div class="tier-credits">200 <span class="tier-credits-unit" data-i18n="unit_credits">积分</span></div>
-              <div class="tier-token-eq" data-i18n="t2_eq">约合 1,000 万 Token 免费额度</div>
-              <div class="tier-model-box">
-                <div class="tier-model-k" data-i18n="gift_model">专属开放模型范围</div>
-                <div class="tier-model-v" data-i18n="t2_model_v">开放 6 款（Sonnet 5.6 / Carbon / Sol / DeepSeek / Hydrogen / Haiku）</div>
-              </div>
-              <ul class="tier-list">
-                <li><span class="check-dot"></span><span data-i18n="t2_l1">#21–#150 先锋内测席位</span></li>
-                <li><span class="check-dot"></span><span data-i18n="t2_l2">开放 6 款主力模型（含 Claude Sonnet 5.6 与 Gemini 4 Carbon）</span></li>
-                <li><span class="check-dot"></span><span data-i18n="t2_l3">含 200 积分约 1,000 万 Token 体验额度</span></li>
-              </ul>
-            </div>
-            <div class="progress-wrap">
-              <div class="progress-meta">
-                <span data-i18n="remaining_label">剩余席位</span>
-                <span id="barTier2Text">130 / 130</span>
-              </div>
-              <div class="progress-track"><div class="progress-fill" id="barTier2Fill"></div></div>
-            </div>
-          </article>
-
-          <!-- Tier 3: Open Access -->
-          <article class="tier-card">
-            <div>
-              <div class="tier-top">
-                <span class="tier-badge" data-i18n="t3_badge">开放注册</span>
-                <span class="tier-rank">RANK #151+ · OPEN</span>
-              </div>
-              <div class="tier-credits" data-i18n="t3_headline">0 积分 · 免费注册</div>
-              <div class="tier-token-eq" data-i18n="t3_eq">150 席满额后自动开放普通账号注册</div>
-              <div class="tier-model-box">
-                <div class="tier-model-k" data-i18n="gift_model_3">开放通道与自带 Key</div>
-                <div class="tier-model-v" data-i18n="t3_model_v">BYOK + 3 款基础官方通道</div>
-              </div>
-              <ul class="tier-list">
-                <li><span class="check-dot"></span><span data-i18n="t3_l1">支持自带 API Key（BYOK）与本地模型接入</span></li>
-                <li><span class="check-dot"></span><span data-i18n="t3_l2">开放 DeepSeek-V4.1-Flash / Hydrogen / Haiku 通道</span></li>
-                <li><span class="check-dot"></span><span data-i18n="t3_l3">可加官方 QQ 群 678591767 关注后续放号</span></li>
-              </ul>
-            </div>
-            <div class="progress-wrap">
-              <div class="progress-meta">
-                <span data-i18n="status_label">开放状态</span>
-                <span data-i18n="status_open">150 席满额后自动开启</span>
-              </div>
-              <div class="progress-track"><div class="progress-fill progress-fill-muted"></div></div>
-            </div>
-          </article>
-        </div>
-
-        <div class="universal-strip">
-          <div class="universal-tags">
-            <span class="u-tag" data-i18n="u_tag_1">内测全员共享：专属「内测用户」称号</span>
-            <span class="u-tag" data-i18n="u_tag_2">未来正式版永久 7 折</span>
-            <span class="u-tag" data-i18n="u_tag_3">多端云同步与公测新版本优先体验</span>
-          </div>
-          <div class="u-rule" data-i18n="u_rule">防刷说明：系统校验设备唯一指纹与加盐哈希 IP（不存明文），单设备与单 IP 限注册 1 个账号；实际 Token 消耗以对应模型倍率为准。</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Registration Form -->
-    <section class="section" id="register">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <div class="section-eyebrow">PRE-REGISTRATION</div>
-            <h2 class="section-title" data-i18n="reg_title">立即完成内测预注册</h2>
-            <p class="section-desc" data-i18n="reg_desc">通过邮箱验证码 30 秒完成建号，桌面端与手机端共用同一 JarvisHub 账号与积分余额。</p>
-          </div>
-        </div>
-
-        <div class="reg-layout">
-          <!-- Form / Receipt -->
-          <div class="card">
-            <form id="regForm" novalidate>
-              <div class="form-full-banner is-hidden" id="fullBanner">
-                <strong id="fullBannerTitle" data-i18n="full_title">首测 150 个名额已满</strong>
-                <p id="fullBannerDesc" data-i18n="full_desc">感谢支持！当前首测 150 席已全部锁定，欢迎加入官方 QQ 群 678591767 关注第二批放号通知。</p>
-                <button type="button" class="btn btn-primary btn-sm copy-qq-btn" data-i18n="qq_copy_btn">复制群号</button>
-              </div>
-              <div class="form-error" id="formError"></div>
-
-              <!-- Honeypot fields (must stay empty) -->
-              <input id="hp-website" name="website" type="text" class="hp-trap" tabindex="-1" autocomplete="off" aria-hidden="true" />
-              <input id="hp-field" name="hp_field" type="text" class="hp-trap" tabindex="-1" autocomplete="off" aria-hidden="true" />
-
-              <div class="form-group">
-                <label class="form-label" for="emailInput" data-i18n="lbl_email">邮箱地址</label>
-                <input id="emailInput" class="input" type="email" placeholder="you@example.com" autocomplete="email" />
+            <div class="mt-5 space-y-3.5">
+              <div class="rounded-xl border border-zinc-800/80 bg-zinc-950 p-4">
+                <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white text-xs font-bold text-black">01</span>
+                <h4 class="mt-2.5 text-sm font-semibold text-white">注册即领 50 积分</h4>
+                <p class="mt-1 text-xs leading-relaxed text-zinc-400">
+                  邮箱验证完成建号，50 积分即时到账。不删档内测期间账号、余额与记录长期保留，首批 150 位内测用户原有权益不受影响。
+                </p>
               </div>
 
-              <div class="form-group">
-                <label class="form-label" for="captchaInput" data-i18n="lbl_captcha">人机算术验证</label>
-                <div class="captcha-row">
-                  <input id="captchaInput" class="input" type="text" inputmode="numeric" maxlength="4" placeholder="输入右侧计算结果" autocomplete="off" />
-                  <button type="button" class="captcha-img-btn" id="captchaImgBtn" title="点击刷新验证码" aria-label="刷新图形验证码">
-                    <img id="captchaImg" class="captcha-img is-hidden" alt="算术验证码" />
-                    <span id="captchaLoading" class="captcha-loading" data-i18n="captcha_loading">加载中...</span>
+              <div class="rounded-xl border border-zinc-800/80 bg-zinc-950 p-4">
+                <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white text-xs font-bold text-black">02</span>
+                <h4 class="mt-2.5 text-sm font-semibold text-white">全端即用 & 开放 API 平台</h4>
+                <p class="mt-1 text-xs leading-relaxed text-zinc-400">
+                  全端（macOS / Windows / Android / iOS）通用同一账号。如需外接 API 到第三方工具，登录用户中控台提交「开放 API Key」用途申请，管理员审批通过后即可自助创建 Key、设置日消耗上限或随时吊销。
+                </p>
+                <a href="https://console.trumpcard.cn" target="_blank" rel="noopener noreferrer" class="pill-btn-secondary mt-3 inline-flex rounded-full px-3.5 py-1.5 text-xs font-medium">
+                  前往用户中控台申请 →
+                </a>
+              </div>
+
+              <div class="rounded-xl border border-zinc-800/80 bg-zinc-950 p-4">
+                <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white text-xs font-bold text-black">03</span>
+                <h4 class="mt-2.5 text-sm font-semibold text-white">官方交流群</h4>
+                <p class="mt-1 text-xs leading-relaxed text-zinc-400">
+                  加入官方 QQ 群，第一时间获取四端安装包、版本更新日志与开发者直接支持。
+                </p>
+                <div class="mt-3 flex items-center justify-between rounded-xl border border-zinc-800 bg-[#0b0b0c] px-3.5 py-2">
+                  <span class="font-mono text-xs text-zinc-200">QQ 群：678591767</span>
+                  <button type="button" data-copy-qq class="pill-btn-primary rounded-full px-3 py-1 text-xs font-semibold">
+                    复制群号
                   </button>
-                  <button type="button" class="btn btn-secondary btn-sm captcha-refresh-btn" id="captchaRefreshBtn" data-i18n="btn_captcha_refresh">换一张</button>
-                </div>
-              </div>
-
-              <div class="form-group">
-                <label class="form-label" for="otpInput" data-i18n="lbl_otp">6 位邮箱验证码</label>
-                <div class="input-row">
-                  <input id="otpInput" class="input" type="text" inputmode="numeric" maxlength="6" placeholder="输入收到的 6 位数字验证码" />
-                  <button type="button" class="btn btn-secondary" id="sendOtpBtn" data-i18n="btn_otp">获取邮箱验证码</button>
-                </div>
-              </div>
-
-              <div class="form-group">
-                <label class="form-label" for="pwdInput" data-i18n="lbl_pwd">设置密码（至少 8 位）</label>
-                <input id="pwdInput" class="input" type="password" placeholder="至少 8 位字符，建议包含字母与数字" autocomplete="new-password" />
-              </div>
-
-              <div class="form-group">
-                <label class="form-label" for="nickInput" data-i18n="lbl_nick">昵称（选填）</label>
-                <input id="nickInput" class="input" type="text" maxlength="24" placeholder="例如：Marcus" />
-              </div>
-
-              <button type="submit" class="btn btn-primary btn-block" id="submitBtn" data-i18n="btn_submit">立即预注册并领取内测权益</button>
-              <p class="form-privacy-note" style="margin-top:10px;font-size:12px;color:var(--text-muted);" data-i18n="privacy_note">隐私说明：邮箱仅用于验证码校验与登录，IP 与设备指纹仅存不可逆加盐哈希，绝不存储明文。</p>
-            </form>
-
-            <!-- Success Receipt -->
-            <div class="receipt" id="receiptCard">
-              <div class="receipt-head">
-                <div>
-                  <div class="receipt-eyebrow" id="recDone" data-i18n="rec_done">预注册成功 · 权益已到账</div>
-                  <div class="receipt-rank" id="recRank">第 #1 位内测用户</div>
-                </div>
-                <span class="u-tag" id="recBadge" data-i18n="rec_badge">内测用户</span>
-              </div>
-
-              <div class="receipt-grid">
-                <div class="receipt-cell">
-                  <span data-i18n="rec_email_k">注册邮箱</span>
-                  <strong id="recEmail">—</strong>
-                </div>
-                <div class="receipt-cell">
-                  <span data-i18n="rec_credits_k">已到账积分</span>
-                  <strong id="recCredits">200 积分</strong>
-                </div>
-                <div class="receipt-cell">
-                  <span data-i18n="rec_model_k">专属赠送模型</span>
-                  <strong id="recModel">GPT-6.3 Astra</strong>
-                </div>
-                <div class="receipt-cell">
-                  <span data-i18n="rec_disc_k">正式版权益</span>
-                  <strong id="recDiscV" data-i18n="rec_disc_v">内测称号 · 永久 7 折</strong>
-                </div>
-              </div>
-
-              <div class="receipt-note" id="recFpNote" data-i18n="rec_fp_note">
-                已绑定设备指纹哈希与当前网络，2027 年 1 月 11 日内测上线后可直接登录四端客户端使用。欢迎加入官方 QQ 交流群 678591767 获取最新内测包与更新通知。
-              </div>
-
-              <button type="button" class="btn btn-secondary btn-block" id="resetFormBtn" data-i18n="btn_reset">返回注册表单</button>
-            </div>
-          </div>
-
-          <!-- Right Side: Beta Guide & Community -->
-          <div class="card">
-            <div class="section-eyebrow rules-eyebrow">BETA ONBOARDING</div>
-            <h3 class="rules-title" data-i18n="guide_title">内测权益与上手指南</h3>
-            <div class="rule-list">
-              <div class="rule-item">
-                <span class="guide-step-badge">01</span>
-                <h4 data-i18n="g1_t">注册即刻锁席</h4>
-                <p data-i18n="g1_p">按顺序自动锁定前 20 名（200 积分 + 全系 8 款模型）或 21–150 名（200 积分 + 6 款主力模型），名次与积分注册完成即刻到账。</p>
-              </div>
-              <div class="rule-item">
-                <span class="guide-step-badge">02</span>
-                <h4 data-i18n="g2_t">1 月 11 日正式开启内测</h4>
-                <p data-i18n="g2_p">全端（macOS / Windows / Android / iOS）通用同一账号，2027 年 1 月 11 日正式开启内测后登录即可使用已到账积分，并自动享受未来正式版永久 7 折权益。</p>
-              </div>
-              <div class="rule-item">
-                <span class="guide-step-badge">03</span>
-                <h4 data-i18n="g3_t">官方内测交流群</h4>
-                <p data-i18n="g3_p">加入官方 QQ 群，第一时间获取四端内测安装包、版本更新日志与开发者直接支持。</p>
-                <div class="guide-qq-row">
-                  <span class="qq-num-pill" data-i18n="qq_pill_text">QQ 群：678591767</span>
-                  <button type="button" class="btn btn-primary btn-sm copy-qq-btn" data-i18n="qq_copy_btn">复制群号</button>
                 </div>
               </div>
             </div>
@@ -335,258 +320,842 @@
       </div>
     </section>
 
-    <!-- Latest Features -->
-    <section class="section" id="features">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <div class="section-eyebrow">LATEST CAPABILITIES · v3.2.x – v4.0 PREVIEW</div>
-            <h2 class="section-title" data-i18n="feat_title">最新上线功能</h2>
-            <p class="section-desc" data-i18n="feat_desc">开源客户端 + 轻量云端中枢，兼顾开箱即用与彻底可控的本地执行。</p>
-          </div>
-          <div class="filter-tabs" role="tablist" aria-label="功能分类筛选">
-            <button type="button" class="filter-tab active" data-filter="all" data-i18n="ft_all">全部</button>
-            <button type="button" class="filter-tab" data-filter="desktop" data-i18n="ft_desktop">桌面端</button>
-            <button type="button" class="filter-tab" data-filter="mobile" data-i18n="ft_mobile">移动端</button>
-            <button type="button" class="filter-tab" data-filter="cloud" data-i18n="ft_cloud">云端与安全</button>
-          </div>
+    <!-- Tiers & Benefits Section -->
+    <section id="tiers" class="mx-auto max-w-6xl border-t border-zinc-900 px-4 py-16 sm:px-6">
+      <div class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <div class="text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-500">OPEN BETA BENEFITS</div>
+          <h2 class="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">内测权益与积分说明</h2>
+          <p class="mt-2 text-sm text-zinc-400">
+            开放不删档内测全面开启，所有新注册用户直接赠送 50 积分，支持自带 Key 与开放 API 接入。
+          </p>
         </div>
-        <div class="features-grid">
-          <div class="feature-card" data-cat="desktop">
-            <div class="feature-top">
-              <span class="feature-num">01</span>
-              <span class="feature-tag new-tag">v3.2.2 · NEW</span>
+        <a href="#register" class="pill-btn-secondary rounded-full px-4 py-2 text-xs font-medium">
+          返回上方注册 ↑
+        </a>
+      </div>
+
+      <!-- Primary Open Registration Card -->
+      <div class="surface-card-highlight mt-8 rounded-2xl p-6 sm:p-7">
+        <div class="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+          <div class="max-w-2xl">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span class="rounded-full bg-white px-3 py-1 text-xs font-semibold text-black">当前开放</span>
+              <span class="font-mono text-xs text-zinc-400">OPEN BETA · 不限名额</span>
             </div>
-            <h3 data-i18n="f1_t">桌面端 Codex 工作台</h3>
-            <p data-i18n="f1_p">深度融合官方 Apache-2.0 Codex Sidecar 引擎与系统原生沙盒，支持长耗时流式代码修改、多轮任务执行与 L0–L3 分级审批护栏。</p>
+            <div class="mt-4 flex flex-wrap items-baseline gap-2">
+              <span class="text-3xl font-bold tracking-tight text-white sm:text-4xl">50 积分 · 免费注册</span>
+              <span class="text-xs text-zinc-400">账号、积分与数据不删档长期保留</span>
+            </div>
+            <div class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div class="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5">
+                <div class="text-[11px] text-zinc-500">注册即领</div>
+                <div class="mt-1 text-xs font-medium text-white">50 积分体验额度即时到账</div>
+              </div>
+              <div class="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5">
+                <div class="text-[11px] text-zinc-500">自由扩展</div>
+                <div class="mt-1 text-xs font-medium text-white">支持自带 API Key（BYOK）与本地模型</div>
+              </div>
+              <div class="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5">
+                <div class="text-[11px] text-zinc-500">开放 API 平台</div>
+                <div class="mt-1 text-xs font-medium text-white">中控台提交申请，审批后自助建 Key</div>
+              </div>
+            </div>
           </div>
-          <div class="feature-card" data-cat="desktop">
-            <div class="feature-top">
-              <span class="feature-num">02</span>
-              <span class="feature-tag new-tag">v3.2.x · NEW</span>
-            </div>
-            <h3 data-i18n="f2_t">即搜索 × 文件管理融合</h3>
-            <p data-i18n="f2_p">毫秒级定位桌面、下载及微信/企微文件，右侧抽屉直出代码/文本/图片预览，支持 Dry-Run 批量归类与一键撤销，删除仅入系统废纸篓。</p>
-          </div>
-          <div class="feature-card" data-cat="desktop">
-            <div class="feature-top">
-              <span class="feature-num">03</span>
-              <span class="feature-tag">SKILLS</span>
-            </div>
-            <h3 data-i18n="f3_t">内置 4 套开源效率 Skills</h3>
-            <p data-i18n="f3_p">首批内置下载目录整理、周报摘要、Git Diff 安全审计、表格日志汇总 4 套插件技能，支持可视化开关持久化与本地工作流扩展。</p>
-          </div>
-          <div class="feature-card" data-cat="mobile">
-            <div class="feature-top">
-              <span class="feature-num">04</span>
-              <span class="feature-tag new-tag">BRIDGE</span>
-            </div>
-            <h3 data-i18n="f4_t">手机远程控电脑</h3>
-            <p data-i18n="f4_p">Android 与 iOS 手机端均可连接桌面端工作台，远程检索电脑文件、下发指令调度桌面端 Codex 并在审批确认后实时回传执行结果。</p>
-          </div>
-          <div class="feature-card" data-cat="mobile">
-            <div class="feature-top">
-              <span class="feature-num">05</span>
-              <span class="feature-tag">v4.0 PREP</span>
-            </div>
-            <h3 data-i18n="f5_t">Android 原生沙盒基座</h3>
-            <p data-i18n="f5_p">主 App 保持纯 Apache-2.0 轻量合规，已完成 Android 原生沙盒前台服务、跨进程桥接接口与双架构（Debug/Release）自动化构建流水线。</p>
-          </div>
-          <div class="feature-card" data-cat="cloud">
-            <div class="feature-top">
-              <span class="feature-num">06</span>
-              <span class="feature-tag">JARVISHUB</span>
-            </div>
-            <h3 data-i18n="f6_t">云端额度 &amp; BYOK 双轨中枢</h3>
-            <p data-i18n="f6_p">既可开箱即用 JarvisHub 统一账号、跨端云同步与积分池，也可随时切换自带 API Key 或本地模型，全链路算术验证码与防刷限流安全加固。</p>
+
+          <div class="flex shrink-0 flex-col gap-2.5 sm:flex-row lg:flex-col">
+            <a href="#register" class="pill-btn-primary rounded-full px-6 py-3 text-center text-xs font-semibold">
+              立即注册 · 领 50 积分
+            </a>
+            <a href="https://console.trumpcard.cn" target="_blank" rel="noopener noreferrer" class="pill-btn-secondary rounded-full px-6 py-3 text-center text-xs font-medium">
+              打开用户中控台 →
+            </a>
           </div>
         </div>
       </div>
-    </section>
 
-    <!-- Development Timeline -->
-    <section class="section" id="timeline">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <div class="section-eyebrow">DEVELOPMENT HISTORY</div>
-            <h2 class="section-title" data-i18n="tl_title">开发历程与关键时间线</h2>
-            <p class="section-desc" data-i18n="tl_desc">从底层架构奠基、四端发布到内测前夕的每一次真实迭代记录。</p>
+      <!-- Invite Rewards & When Credits Run Out -->
+      <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="surface-card rounded-2xl p-5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="rounded-full border border-zinc-700 bg-zinc-950 px-3 py-0.5 text-[11px] font-medium text-zinc-200">邀请奖励</span>
+            <span class="font-mono text-[11px] text-zinc-500">上限 5 人 · 最高 +100 积分</span>
           </div>
+          <h3 class="mt-3 text-base font-semibold text-white">邀请好友注册，双方一起用</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            登录用户中控台（console.trumpcard.cn）即可获取专属邀请码与邀请链接。每邀请 1 位有效新用户完成注册并首次对话后，邀请人自动获得 <span class="font-medium text-white">20 积分</span>（每人上限 5 次），在中控台可实时查看邀请记录与结算状态。
+          </p>
         </div>
 
-        <div class="timeline">
-          <article class="timeline-item done">
-            <span class="timeline-dot" aria-hidden="true"></span>
-            <div class="timeline-head">
-              <span class="timeline-date">2026.11.21 – 2026.11.25</span>
-              <span class="timeline-badge" data-i18n="tl_b_done">已完成</span>
-            </div>
-            <h3 data-i18n="tl1_t">v2.0 架构奠基 &amp; JarvisMind 1.0 开源</h3>
-            <p data-i18n="tl1_p">确立全端纯黑白极简设计语言；正式开源 MIT 协议 AI 记忆引擎 JarvisMind 1.0（含 MCP Server 与插件体系）；完成 PC Bridge 跨端通信原型与 Phase 4 安全闭环。</p>
-          </article>
+        <div class="surface-card rounded-2xl p-5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="rounded-full border border-zinc-700 bg-zinc-950 px-3 py-0.5 text-[11px] font-medium text-zinc-200">额度用完怎么办</span>
+            <span class="font-mono text-[11px] text-zinc-500">永不锁死客户端</span>
+          </div>
+          <h3 class="mt-3 text-base font-semibold text-white">免费切 BYOK / 本地模型，或用兑换码补充</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            50 积分用完后不会限制任何客户端功能：可随时免费切换自带 API Key（BYOK）或本地模型继续使用；如需补充官方云端积分，可通过邀请奖励、官方群活动或在中控台核销兑换码到账。
+          </p>
+        </div>
+      </div>
 
-          <article class="timeline-item done">
-            <span class="timeline-dot" aria-hidden="true"></span>
-            <div class="timeline-head">
-              <span class="timeline-date">2026.12.03 – 2026.12.08</span>
-              <span class="timeline-badge" data-i18n="tl_b_done">已完成</span>
+      <!-- Quiet Collapsible Archive for First 150 Beta Seats -->
+      <details class="surface-card-muted mt-4 rounded-2xl px-5 py-4 text-xs text-zinc-400">
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-3 text-zinc-400 transition hover:text-zinc-200">
+          <span>首批 150 位内测用户历史席位说明（已满 · 原有 200 积分与专属权益永久保留）</span>
+          <span class="shrink-0 rounded-full border border-zinc-800 px-2.5 py-0.5 text-[11px] text-zinc-500">展开查看</span>
+        </summary>
+        <div class="mt-4 grid grid-cols-1 gap-3 border-t border-zinc-900 pt-4 md:grid-cols-2">
+          <div class="rounded-xl border border-zinc-900 bg-zinc-950/70 p-4">
+            <div class="flex items-center justify-between text-[11px] text-zinc-500">
+              <span>首发限量 · 已满</span>
+              <span class="font-mono">RANK #01 – #20</span>
             </div>
-            <h3 data-i18n="tl2_t">v3.0 桌面指令中心 &amp; JarvisHub 云端雏形</h3>
-            <p data-i18n="tl2_p">完成 macOS / Windows 桌面端（Tauri 2 + Python FastAPI 本地守护进程）重构，上线本地 AI Tool-Use、多模型费用看板与媒体工作流，并启动跨端统一账号中枢研发。</p>
-          </article>
+            <div class="mt-2 text-sm font-semibold text-zinc-300">200 积分 · 全系 8 款模型</div>
+            <p class="mt-1 text-xs text-zinc-500">独享 GPT-6.3 Astra 与 Claude Opus 5.6，含专属「内测用户」称号及未来正式版永久 7 折。</p>
+          </div>
+          <div class="rounded-xl border border-zinc-900 bg-zinc-950/70 p-4">
+            <div class="flex items-center justify-between text-[11px] text-zinc-500">
+              <span>早期先锋 · 已满</span>
+              <span class="font-mono">RANK #21 – #150</span>
+            </div>
+            <div class="mt-2 text-sm font-semibold text-zinc-300">200 积分 · 6 款主力模型</div>
+            <p class="mt-1 text-xs text-zinc-500">开放 Sonnet 5.6 / Carbon / Sol / DeepSeek / Hydrogen / Haiku，含专属「内测用户」称号及未来正式版永久 7 折。</p>
+          </div>
+        </div>
+      </details>
 
-          <article class="timeline-item done">
-            <span class="timeline-dot" aria-hidden="true"></span>
-            <div class="timeline-head">
-              <span class="timeline-date">2026.12.14 – 2026.12.15</span>
-              <span class="timeline-badge" data-i18n="tl_b_done">已完成</span>
-            </div>
-            <h3 data-i18n="tl3_t">v3.1.0 四端正式版发布 &amp; 即搜索引擎立项</h3>
-            <p data-i18n="tl3_p">JarvisAI v3.1.0 正式覆盖 macOS、Windows、Android、iOS 四端，官网 trumpcard.cn 上线；同步落地本地毫秒级「即搜索」文件索引原型。</p>
-          </article>
+      <p class="mt-3 px-1 text-xs leading-relaxed text-zinc-500">
+        防刷说明：系统校验设备唯一指纹与加盐哈希 IP（不存明文），单设备与单 IP 限注册 1 个账号；实际 Token 消耗以对应模型倍率为准。
+      </p>
+    </section>
 
-          <article class="timeline-item done">
-            <span class="timeline-dot" aria-hidden="true"></span>
-            <div class="timeline-head">
-              <span class="timeline-date">2026.12.25 – 2026.12.27</span>
-              <span class="timeline-badge" data-i18n="tl_b_latest">最新版本</span>
-            </div>
-            <h3 data-i18n="tl4_t">v3.2.x / v4.0 预览：Codex 融合、即搜索文件管理与预注册上线</h3>
-            <p data-i18n="tl4_p">桌面端深度融合官方 Codex Sidecar 引擎、4 套内置 Skills 与「即搜索 × 文件管理」安全闭环；移动端上线远程控桌面端与 Android 沙盒基座；JarvisHub 生产环境（api.trumpcard.cn）与三档限量内测预注册系统全面就绪。</p>
-          </article>
+    <!-- Latest Capabilities Section -->
+    <section id="features" class="mx-auto max-w-6xl border-t border-zinc-900 px-4 py-16 sm:px-6">
+      <div class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <div class="text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-500">LATEST CAPABILITIES · ANDROID FIRST</div>
+          <h2 class="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">最新上线功能</h2>
+          <p class="mt-2 text-sm text-zinc-400">主力聚焦 Android 端随身编程沙盒、即时预览与 OTA 热更新，联动开放 API 平台与桌面端工作台。</p>
+        </div>
 
-          <article class="timeline-item milestone-launch">
-            <span class="timeline-dot" aria-hidden="true"></span>
-            <div class="timeline-head">
-              <span class="timeline-date">2027.01.11</span>
-              <span class="timeline-badge" data-i18n="tl_b_launch">内测正式上线</span>
-            </div>
-            <h3 data-i18n="tl5_t">JarvisAI 限量内测全端开启</h3>
-            <p data-i18n="tl5_p">2027 年 1 月 11 日正式开启内测。所有预注册用户直接登录四端客户端，即刻启用已到账的 200 积分、分级模型体验权益与「内测用户」身份标识。</p>
-          </article>
+        <div id="featureFilters" class="flex flex-wrap gap-2">
+          <button type="button" data-filter="all" class="filter-pill pill-btn-primary rounded-full px-3.5 py-1.5 text-xs font-medium">全部</button>
+          <button type="button" data-filter="mobile" class="filter-pill pill-btn-secondary rounded-full px-3.5 py-1.5 text-xs font-medium">安卓端</button>
+          <button type="button" data-filter="cloud" class="filter-pill pill-btn-secondary rounded-full px-3.5 py-1.5 text-xs font-medium">云端与 API</button>
+          <button type="button" data-filter="desktop" class="filter-pill pill-btn-secondary rounded-full px-3.5 py-1.5 text-xs font-medium">桌面端</button>
+        </div>
+      </div>
+
+      <div id="featureGrid" class="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <!-- Populated cleanly via JS so filters stay in sync -->
+      </div>
+    </section>
+
+    <!-- Development History Timeline -->
+    <section id="timeline" class="mx-auto max-w-6xl border-t border-zinc-900 px-4 py-16 sm:px-6">
+      <div class="text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-500">DEVELOPMENT HISTORY</div>
+      <h2 class="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">开发历程与关键时间线</h2>
+      <p class="mt-2 text-sm text-zinc-400">从底层架构奠基、四端发布到全面开放不删档内测的每一次真实迭代记录。</p>
+
+      <div class="relative mt-8 space-y-4 border-l border-zinc-800 pl-6">
+        <div class="surface-card-highlight relative rounded-2xl p-5">
+          <span class="absolute -left-[31px] top-6 h-2.5 w-2.5 rounded-full bg-white ring-4 ring-[#050505]"></span>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-mono text-xs text-zinc-300">2026.12.29</span>
+            <span class="rounded-full bg-white px-3 py-0.5 text-[11px] font-semibold text-black">最新版本</span>
+          </div>
+          <h3 class="mt-2 text-base font-bold text-white">开放不删档内测 & 开放 API 平台上线</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-zinc-300">
+            全面开放不删档内测，新注册用户即送 50 积分，首批 150 位内测用户保留原有专属权益；用户中控台（console.trumpcard.cn）与开放 API Key 审批平台同步上线，支持按「客户端 / 开放 API」分类查看消费流水。
+          </p>
+        </div>
+
+        <div class="surface-card relative rounded-2xl p-5">
+          <span class="absolute -left-[31px] top-6 h-2.5 w-2.5 rounded-full bg-zinc-500 ring-4 ring-[#050505]"></span>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-mono text-xs text-zinc-500">2026.12.25 – 2026.12.27</span>
+            <span class="rounded-full border border-zinc-800 px-3 py-0.5 text-[11px] text-zinc-400">已完成</span>
+          </div>
+          <h3 class="mt-2 text-base font-semibold text-white">v3.2.x / v4.0 预览：Codex 融合、即搜索文件管理与首批内测</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            桌面端深度融合官方 Codex Sidecar 引擎、4 套内置 Skills 与「即搜索 × 文件管理」安全闭环；移动端上线远程控桌面端与 Android 沙盒基座；JarvisHub 生产环境全面就绪，首批 150 席位满额。
+          </p>
+        </div>
+
+        <div class="surface-card relative rounded-2xl p-5">
+          <span class="absolute -left-[31px] top-6 h-2.5 w-2.5 rounded-full bg-zinc-600 ring-4 ring-[#050505]"></span>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-mono text-xs text-zinc-500">2026.12.14 – 2026.12.15</span>
+            <span class="rounded-full border border-zinc-800 px-3 py-0.5 text-[11px] text-zinc-400">已完成</span>
+          </div>
+          <h3 class="mt-2 text-base font-semibold text-white">v3.1.0 四端正式版发布 & 即搜索引擎立项</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            JarvisAI v3.1.0 正式覆盖 macOS、Windows、Android、iOS 四端，官网 trumpcard.cn 上线；同步落地本地毫秒级「即搜索」文件索引原型。
+          </p>
+        </div>
+
+        <div class="surface-card relative rounded-2xl p-5">
+          <span class="absolute -left-[31px] top-6 h-2.5 w-2.5 rounded-full bg-zinc-700 ring-4 ring-[#050505]"></span>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-mono text-xs text-zinc-500">2026.12.03 – 2026.12.08</span>
+            <span class="rounded-full border border-zinc-800 px-3 py-0.5 text-[11px] text-zinc-400">已完成</span>
+          </div>
+          <h3 class="mt-2 text-base font-semibold text-white">v3.0 桌面指令中心 & JarvisHub 云端雏形</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            完成 macOS / Windows 桌面端（Tauri 2 + Python FastAPI 本地守护进程）重构，上线本地 AI Tool-Use、多模型费用看板与媒体工作流，并启动跨端统一账号中枢研发。
+          </p>
+        </div>
+
+        <div class="surface-card relative rounded-2xl p-5">
+          <span class="absolute -left-[31px] top-6 h-2.5 w-2.5 rounded-full bg-zinc-700 ring-4 ring-[#050505]"></span>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-mono text-xs text-zinc-500">2026.11.21 – 2026.11.25</span>
+            <span class="rounded-full border border-zinc-800 px-3 py-0.5 text-[11px] text-zinc-400">已完成</span>
+          </div>
+          <h3 class="mt-2 text-base font-semibold text-white">v2.0 架构奠基 & JarvisMind 1.0 开源</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            确立全端纯黑白极简设计语言；正式开源 MIT 协议 AI 记忆引擎 JarvisMind 1.0（含 MCP Server 与插件体系）；完成 PC Bridge 跨端通信原型与 Phase 4 安全闭环。
+          </p>
         </div>
       </div>
     </section>
 
     <!-- Future Roadmap -->
-    <section class="section" id="roadmap">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <div class="section-eyebrow">FUTURE ROADMAP</div>
-            <h2 class="section-title" data-i18n="rm_title">未来将实现的功能</h2>
-            <p class="section-desc" data-i18n="rm_desc">内测开启后持续演进，围绕「随身可编程、越用越懂你、多端无感协同」三大方向推进。</p>
+    <section class="mx-auto max-w-6xl border-t border-zinc-900 px-4 py-16 sm:px-6">
+      <div class="text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-500">FUTURE ROADMAP</div>
+      <h2 class="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">未来将实现的功能</h2>
+      <p class="mt-2 text-sm text-zinc-400">持续演进，围绕「随身可编程、越用越懂你、多端无感协同」三大方向推进。</p>
+
+      <div class="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="surface-card rounded-2xl p-5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="rounded-full border border-zinc-800 px-3 py-0.5 font-mono text-zinc-300">2027 Q1 · PHASE 2</span>
+            <span class="text-zinc-400">灰度测试中</span>
           </div>
+          <h3 class="mt-3 text-base font-semibold text-white">Android 沙盒 Phase 2 全面推送（v0.2.0）</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            在现有 Mini-Linux 插件基础上全面推送多工作区管理、实时流式中断、细粒度代码工具与加密 GitHub 推送，并针对主流国产 ROM 优化后台保活指引。
+          </p>
         </div>
 
-        <div class="roadmap-grid">
-          <article class="roadmap-card">
-            <div class="roadmap-top">
-              <span class="roadmap-phase">2027 Q1 · PHASE 2</span>
-              <span class="roadmap-status" data-i18n="rm_s_dev">开发中</span>
-            </div>
-            <h3 data-i18n="rm1_t">Android 独立 Mini-Linux 随身编程插件</h3>
-            <p data-i18n="rm1_p">推出完全独立的 GPLv2 隔离开源插件 APK，内置轻量 Alpine Linux 与 PRoot 沙盒，自动配置国内高速镜像，一键安装 Python / Node.js / Git，无需依赖电脑即可在手机本地跑代码与脚本。</p>
-          </article>
+        <div class="surface-card rounded-2xl p-5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="rounded-full border border-zinc-800 px-3 py-0.5 font-mono text-zinc-300">2027 Q1</span>
+            <span class="text-zinc-400">架构设计中</span>
+          </div>
+          <h3 class="mt-3 text-base font-semibold text-white">JarvisMind 主动记忆引擎深度融合</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            对话结束后后台异步智能提取个人偏好、项目上下文与关键决策，通过四路门控（忽略 / 新增 / 更新 / 强化）自动沉淀跨端长期记忆，支持本地与云端双模式协同提取。
+          </p>
+        </div>
 
-          <article class="roadmap-card">
-            <div class="roadmap-top">
-              <span class="roadmap-phase">2027 Q1</span>
-              <span class="roadmap-status" data-i18n="rm_s_design">架构设计中</span>
-            </div>
-            <h3 data-i18n="rm2_t">JarvisMind 主动记忆引擎深度融合</h3>
-            <p data-i18n="rm2_p">对话结束后后台异步智能提取个人偏好、项目上下文与关键决策，通过四路门控（忽略 / 新增 / 更新 / 强化）自动沉淀跨端长期记忆，支持本地与云端双模式协同提取。</p>
-          </article>
+        <div class="surface-card rounded-2xl p-5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="rounded-full border border-zinc-800 px-3 py-0.5 font-mono text-zinc-300">2027 Q1 – Q2</span>
+            <span class="text-zinc-400">规划中</span>
+          </div>
+          <h3 class="mt-3 text-base font-semibold text-white">跨网安全中继与多节点远程协同</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            在现有局域网直连基础上升级端到端加密公网中继，出门在外也能用手机安全唤醒并调度家中或办公室的多台电脑，随时查看进度、审批高危操作与接收产物。
+          </p>
+        </div>
 
-          <article class="roadmap-card">
-            <div class="roadmap-top">
-              <span class="roadmap-phase">2027 Q1 – Q2</span>
-              <span class="roadmap-status" data-i18n="rm_s_plan">规划中</span>
-            </div>
-            <h3 data-i18n="rm3_t">跨网安全中继与多节点远程协同</h3>
-            <p data-i18n="rm3_p">在现有局域网直连基础上升级端到端加密公网中继，出门在外也能用手机安全唤醒并调度家中或办公室的多台电脑，随时查看进度、审批高危操作与接收产物。</p>
-          </article>
-
-          <article class="roadmap-card">
-            <div class="roadmap-top">
-              <span class="roadmap-phase">2027 Q2+</span>
-              <span class="roadmap-status" data-i18n="rm_s_plan">规划中</span>
-            </div>
-            <h3 data-i18n="rm4_t">开放 Skills 生态与自动化定时工作流</h3>
-            <p data-i18n="rm4_p">上线社区 Skills 与 MCP 工具商店，支持自然语言创建定时巡检、文档汇总与跨端通知任务；同步面向所有内测用户兑现正式版永久 7 折权益。</p>
-          </article>
+        <div class="surface-card rounded-2xl p-5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="rounded-full border border-zinc-800 px-3 py-0.5 font-mono text-zinc-300">2027 Q2+</span>
+            <span class="text-zinc-400">规划中</span>
+          </div>
+          <h3 class="mt-3 text-base font-semibold text-white">开放 Skills 生态与自动化定时工作流</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            上线社区 Skills 与 MCP 工具商店，支持自然语言创建定时巡检、文档汇总与跨端通知任务；同步面向首批内测用户兑现正式版永久 7 折权益。
+          </p>
         </div>
       </div>
     </section>
 
-    <!-- Downloads -->
-    <section class="section section-no-border" id="downloads">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <div class="section-eyebrow">MULTI-PLATFORM</div>
-            <h2 class="section-title" data-i18n="dl_title">四端客户端（Apache-2.0 开源）</h2>
-            <p class="section-desc" data-i18n="dl_desc">预注册账号将在 2027 年 1 月 11 日正式内测上线后全端通用。</p>
-          </div>
-          <a href="https://github.com/marcuslong0618/JarvisAI-public" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" data-i18n="dl_github">访问 GitHub 仓库 →</a>
+    <!-- Multi-Platform Clients -->
+    <section id="clients" class="mx-auto max-w-6xl border-t border-zinc-900 px-4 py-16 sm:px-6">
+      <div class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <div class="text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-500">MULTI-PLATFORM</div>
+          <h2 class="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">四端客户端（Apache-2.0 开源）</h2>
+          <p class="mt-2 text-sm text-zinc-400">注册账号全端通用，数据长期保留，同时支持网页用户中控台（console.trumpcard.cn）。</p>
         </div>
-        <div class="dl-grid">
-          <div class="dl-card">
-            <div>
-              <h4>macOS · v3.2.2</h4>
-              <p data-i18n="dl_mac_p">最新内测版 · Tauri 2 + Codex + 即搜索</p>
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm dl-btn" data-platform="macOS v3.2.2" data-i18n="dl_btn">查看说明</button>
-          </div>
-          <div class="dl-card">
-            <div>
-              <h4>Windows · v3.2.2</h4>
-              <p data-i18n="dl_win_p">最新内测版 · x64 安装包 + 文件管理</p>
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm dl-btn" data-platform="Windows v3.2.2" data-i18n="dl_btn">查看说明</button>
-          </div>
-          <div class="dl-card">
-            <div>
-              <h4>Android · v4.0 Preview</h4>
-              <p data-i18n="dl_and_p">主力版本 · 远程控电脑 &amp; 沙盒基座</p>
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm dl-btn" data-platform="Android v4.0 Preview" data-i18n="dl_btn">查看说明</button>
-          </div>
-          <div class="dl-card">
-            <div>
-              <h4 data-i18n="dl_ios_title">iOS · v3.2+ 轻量版</h4>
-              <p data-i18n="dl_ios_p">轻量客户端 · 远程控桌面端与云同步</p>
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm dl-btn" data-platform="iOS v3.2+" data-i18n="dl_btn">查看说明</button>
-          </div>
-        </div>
+        <a href="https://github.com/marcuslong0618/JarvisAI-public" target="_blank" rel="noopener noreferrer" class="pill-btn-secondary rounded-full px-4 py-2 text-xs font-medium">
+          访问 GitHub 仓库 →
+        </a>
+      </div>
 
-        <div class="community-bar" id="community">
-          <div class="community-info">
-            <h4 data-i18n="qq_title">加入 JarvisAI 官方 QQ 交流群</h4>
-            <p data-i18n="qq_desc">第一时间获取 2027 年 1 月 11 日内测安装包、版本更新日志、问题反馈与开发者直接交流。</p>
+      <div class="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="surface-card flex flex-col justify-between rounded-2xl p-5">
+          <div>
+            <h3 class="text-sm font-semibold text-white">macOS · v3.2.2</h3>
+            <p class="mt-1 text-xs text-zinc-400">最新内测版 · Tauri 2 + Codex + 即搜索</p>
           </div>
-          <div class="community-actions">
-            <span class="qq-num-pill" data-i18n="qq_pill_text">QQ 群：678591767</span>
-            <button type="button" class="btn btn-primary btn-sm copy-qq-btn" data-i18n="qq_copy_btn">复制群号</button>
+          <button type="button" data-client="macos" class="pill-btn-secondary mt-5 w-full rounded-full py-2 text-xs font-medium">查看说明</button>
+        </div>
+        <div class="surface-card flex flex-col justify-between rounded-2xl p-5">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Windows · v3.2.2</h3>
+            <p class="mt-1 text-xs text-zinc-400">最新内测版 · x64 安装包 + 文件管理</p>
           </div>
+          <button type="button" data-client="windows" class="pill-btn-secondary mt-5 w-full rounded-full py-2 text-xs font-medium">查看说明</button>
+        </div>
+        <div class="surface-card flex flex-col justify-between rounded-2xl p-5">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Android · v4.0 Preview</h3>
+            <p class="mt-1 text-xs text-zinc-400">主力版本 · 远程控电脑 & 沙盒基座</p>
+          </div>
+          <button type="button" data-client="android" class="pill-btn-secondary mt-5 w-full rounded-full py-2 text-xs font-medium">查看说明</button>
+        </div>
+        <div class="surface-card flex flex-col justify-between rounded-2xl p-5">
+          <div>
+            <h3 class="text-sm font-semibold text-white">iOS · v3.2+ 轻量版</h3>
+            <p class="mt-1 text-xs text-zinc-400">轻量客户端 · 远程控桌面端与云同步</p>
+          </div>
+          <button type="button" data-client="ios" class="pill-btn-secondary mt-5 w-full rounded-full py-2 text-xs font-medium">查看说明</button>
+        </div>
+      </div>
+
+      <!-- QQ Group Banner -->
+      <div class="surface-card mt-6 flex flex-col items-start justify-between gap-4 rounded-2xl p-6 sm:flex-row sm:items-center">
+        <div>
+          <h3 class="text-base font-semibold text-white">加入 JarvisAI 官方 QQ 交流群</h3>
+          <p class="mt-1 text-xs text-zinc-400">第一时间获取最新安装包、版本更新日志、问题反馈与开发者直接交流。</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="rounded-full border border-zinc-800 bg-zinc-950 px-4 py-2 font-mono text-xs text-zinc-200">QQ 群：678591767</span>
+          <button type="button" data-copy-qq class="pill-btn-primary rounded-full px-5 py-2 text-xs font-semibold">复制群号</button>
         </div>
       </div>
     </section>
   </main>
 
-  <footer>
-    <div class="container footer-inner">
-      <span>© 2026–2027 JarvisAI · trumpcard.cn</span>
-      <div class="footer-links">
-        <span data-i18n="footer_meta">客户端 Apache-2.0 开源 · 云端独立托管</span>
-        <a href="https://github.com/marcuslong0618/JarvisAI-public" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <span data-i18n="footer_qq">QQ 交流群 678591767</span>
+  <!-- Footer -->
+  <footer class="border-t border-zinc-900">
+    <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-8 text-xs text-zinc-500 sm:flex-row sm:px-6">
+      <div>© 2026–2027 JarvisAI · trumpcard.cn</div>
+      <div class="flex flex-wrap items-center gap-4">
+        <span>客户端 Apache-2.0 开源 · 云端独立托管</span>
+        <a href="https://console.trumpcard.cn" target="_blank" rel="noopener noreferrer" class="hover:text-white">用户中控台</a>
+        <a href="https://github.com/marcuslong0618/JarvisAI-public" target="_blank" rel="noopener noreferrer" class="hover:text-white">GitHub</a>
+        <button type="button" data-copy-qq class="hover:text-white">QQ 交流群 678591767</button>
       </div>
     </div>
   </footer>
 
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <!-- Client Detail Modal -->
+  <div id="clientModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 px-4 backdrop-blur-sm">
+    <div class="surface-card-highlight w-full max-w-md rounded-2xl p-6">
+      <div class="flex items-center justify-between">
+        <h3 id="modalTitle" class="text-base font-bold text-white"></h3>
+        <button id="closeModalBtn" type="button" aria-label="关闭弹窗" class="pill-btn-secondary flex h-7 w-7 items-center justify-center rounded-full text-xs">×</button>
+      </div>
+      <p id="modalDesc" class="mt-3 text-xs leading-relaxed text-zinc-300"></p>
+      <div class="mt-5 flex justify-end gap-2">
+        <button type="button" data-copy-qq class="pill-btn-secondary rounded-full px-4 py-2 text-xs font-medium">进群拿安装包</button>
+        <button id="confirmModalBtn" type="button" class="pill-btn-primary rounded-full px-4 py-2 text-xs font-semibold">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="pointer-events-none fixed bottom-6 left-1/2 z-50 hidden -translate-x-1/2 rounded-full border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-medium text-white shadow-lg"></div>
+
+  <script>
+    const runtimeConfig = window.JARVIS_CONFIG || {};
+    const API_BASE = String(runtimeConfig.API_BASE || 'https://api.trumpcard.cn').replace(/\/+$/, '');
+
+    const FEATURES = [
+      {
+        num: '01',
+        tag: 'ANDROID · NEW',
+        category: 'mobile',
+        title: 'Android 随身 Mini-Linux 编程沙盒',
+        desc: '独立 GPLv2 隔离插件 APK（Alpine Linux + PRoot），手机本地即可运行 Python 3.12 / Node.js 22 / Git，支持多工作区切换、前台服务保活、实时流式输出与随时中断。'
+      },
+      {
+        num: '02',
+        tag: 'ANDROID · NEW',
+        category: 'mobile',
+        title: 'HTML 端内实时预览 & 大附件直挂载',
+        desc: '对话生成的 HTML 交互页面可在 Android 端内直接渲染预览；大文件与长代码附件支持自动挂载到沙盒工作区，避免正文截断，随时交给本地脚本处理。'
+      },
+      {
+        num: '03',
+        tag: 'ANDROID · NEW',
+        category: 'mobile',
+        title: 'OTA 极速热更新 & 极简 BYOK 配置',
+        desc: '支持纯 JS 增量 OTA 热更新，功能优化与修复无需重装 APK；自带 API Key（BYOK）模型添加大幅简化，自动补全默认参数并内置折叠费用账单。'
+      },
+      {
+        num: '04',
+        tag: 'ANDROID · BRIDGE',
+        category: 'mobile',
+        title: '手机远程控电脑 & 全端云同步',
+        desc: 'Android 与 iOS 手机端均可连接桌面端工作台，远程检索电脑文件、调度桌面端 Codex 并在审批确认后实时回传执行结果，账号与额度全端同步。'
+      },
+      {
+        num: '05',
+        tag: 'OPEN API · NEW',
+        category: 'cloud',
+        title: '开放 API 平台 & 用户中控台',
+        desc: '已上线网页中控台（console.trumpcard.cn），支持网页注册、余额与「客户端 / 开放 API」分类流水查看；提交用途经管理员审批后即可自助创建开放 API Key、设日消耗上限或随时吊销。'
+      },
+      {
+        num: '06',
+        tag: 'DESKTOP · v3.2.2',
+        category: 'desktop',
+        title: '桌面端 Codex 工作台 & 即搜索',
+        desc: '深度融合官方 Apache-2.0 Codex Sidecar、毫秒级「即搜索 × 文件管理」与 4 套开源效率 Skills，支持 Dry-Run 批量归类、一键撤销与 L0–L3 分级审批护栏。'
+      }
+    ];
+
+    const CLIENT_INFO = {
+      macos: {
+        title: 'macOS · v3.2.2',
+        desc: '基于 Tauri 2 + Python FastAPI 本地守护进程构建，内置 Codex 工作台、毫秒级「即搜索」文件管理与 4 套效率 Skills。登录后即可直接使用 50 积分或切换自有 Key。'
+      },
+      windows: {
+        title: 'Windows · v3.2.2',
+        desc: '提供标准 x64 安装包，支持本地文件索引、Dry-Run 批量归类与跨端云同步。注册完成后直接登录即可启用。'
+      },
+      android: {
+        title: 'Android · v4.0 Preview',
+        desc: '支持远程控制桌面端、OTA 热更新与独立 Mini-Linux 沙盒插件扩展。最新内测包与更新日志可加入 QQ 群 678591767 获取。'
+      },
+      ios: {
+        title: 'iOS · v3.2+ 轻量版',
+        desc: '轻量级移动客户端，支持 JarvisHub 账号云同步、随时远程连接桌面端并接收执行结果。'
+      }
+    };
+
+    let activeFilter = 'all';
+    let captchaToken = '';
+    let otpCooldown = 0;
+    let otpTimer = null;
+    let toastTimer = null;
+    let deviceFingerprint = '';
+    let signupRef = '';
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden', 'toast-enter');
+      void el.offsetWidth;
+      el.classList.add('toast-enter');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.add('hidden');
+      }, 2800);
+    }
+
+    function setFormFeedback(msg, isSuccess) {
+      const fb = document.getElementById('formFeedback');
+      if (!fb) return;
+      if (!msg) {
+        fb.textContent = '';
+        fb.classList.add('hidden');
+        return;
+      }
+      fb.textContent = msg;
+      fb.className = isSuccess
+        ? 'rounded-xl border border-white bg-zinc-950 px-3.5 py-2.5 text-xs text-white'
+        : 'rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-200';
+    }
+
+    function copyText(text, successMsg) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(successMsg)).catch(() => fallbackCopy(text, successMsg));
+      } else {
+        fallbackCopy(text, successMsg);
+      }
+    }
+
+    function fallbackCopy(text, successMsg) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg);
+      } catch (e) {
+        showToast('群号：678591767');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function renderFeatures() {
+      const grid = document.getElementById('featureGrid');
+      const items = activeFilter === 'all' ? FEATURES : FEATURES.filter(f => f.category === activeFilter);
+      grid.innerHTML = items.map(f => `
+        <div class="surface-card rounded-2xl p-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-xs text-zinc-500">${f.num}</span>
+              <span class="rounded-full ${f.tag.includes('NEW') ? 'bg-white text-black font-semibold' : 'border border-zinc-800 text-zinc-300'} px-3 py-0.5 text-[11px]">${f.tag}</span>
+            </div>
+            <h3 class="mt-4 text-base font-semibold text-white">${f.title}</h3>
+            <p class="mt-2 text-xs leading-relaxed text-zinc-400">${f.desc}</p>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function computeFingerprint() {
+      const storageKey = 'jarvis_device_fp_v1';
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (saved && saved.length >= 16) return saved;
+      } catch (_) {}
+
+      const raw = [
+        navigator.userAgent || '',
+        navigator.language || '',
+        String(screen.width) + 'x' + String(screen.height),
+        (Intl.DateTimeFormat().resolvedOptions().timeZone || ''),
+        String(navigator.hardwareConcurrency || 0)
+      ].join('|');
+
+      let h1 = 2166136261;
+      let h2 = 33554467;
+      for (let i = 0; i < raw.length; i++) {
+        const c = raw.charCodeAt(i);
+        h1 ^= c;
+        h1 = Math.imul(h1, 16777619);
+        h2 ^= c + i;
+        h2 = Math.imul(h2, 16777619);
+      }
+      const fp =
+        'web_' +
+        (h1 >>> 0).toString(16).padStart(8, '0') +
+        (h2 >>> 0).toString(16).padStart(8, '0') +
+        '_' +
+        raw.length.toString(16).padStart(4, '0');
+
+      try {
+        localStorage.setItem(storageKey, fp);
+      } catch (_) {}
+      return fp;
+    }
+
+    function resolveSignupRef() {
+      const refRe = /^[a-z0-9_-]{1,32}$/;
+      const storageKey = 'jarvis_signup_ref';
+      try {
+        const params = new URLSearchParams(window.location.search || '');
+        const raw = params.get('ref');
+        if (raw) {
+          const cleaned = raw.trim().toLowerCase();
+          if (refRe.test(cleaned)) {
+            try { localStorage.setItem(storageKey, cleaned); } catch (_) {}
+            return cleaned;
+          }
+        }
+      } catch (_) {}
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (saved) {
+          const cleanedSaved = saved.trim().toLowerCase();
+          if (refRe.test(cleanedSaved)) return cleanedSaved;
+        }
+      } catch (_) {}
+      return '';
+    }
+
+    function getHoneypots() {
+      const w = document.getElementById('hp-website');
+      const h = document.getElementById('hp-field');
+      return {
+        website: w ? w.value : '',
+        hp_field: h ? h.value : ''
+      };
+    }
+
+    function parseApiError(data, fallback) {
+      if (data && data.error && data.error.message) {
+        return String(data.error.message);
+      }
+      return fallback;
+    }
+
+    function fetchMathCaptcha() {
+      const img = document.getElementById('captchaImg');
+      const loading = document.getElementById('captchaLoading');
+      const input = document.getElementById('regCaptcha');
+      captchaToken = '';
+      if (input) input.value = '';
+      if (img) {
+        img.classList.add('hidden');
+        img.removeAttribute('src');
+      }
+      if (loading) {
+        loading.textContent = '加载中...';
+        loading.classList.remove('hidden');
+      }
+
+      return fetch(API_BASE + '/v1/auth/captcha', {
+        method: 'GET',
+        cache: 'no-store'
+      })
+        .then((resp) => {
+          if (!resp.ok) throw new Error('captcha_http_' + resp.status);
+          return resp.json();
+        })
+        .then((data) => {
+          if (!data || !data.captcha_token || !data.svg_data_uri) {
+            throw new Error('invalid_captcha_payload');
+          }
+          captchaToken = String(data.captcha_token);
+          if (img) {
+            img.src = String(data.svg_data_uri);
+            img.classList.remove('hidden');
+          }
+          if (loading) {
+            loading.classList.add('hidden');
+          }
+        })
+        .catch(() => {
+          captchaToken = '';
+          if (img) img.classList.add('hidden');
+          if (loading) {
+            loading.textContent = '点击重试';
+            loading.classList.remove('hidden');
+          }
+        });
+    }
+
+    function startOtpCooldown(seconds) {
+      const btn = document.getElementById('sendOtpBtn');
+      clearInterval(otpTimer);
+      otpCooldown = seconds || 60;
+      btn.disabled = true;
+      btn.textContent = `${otpCooldown}s 后重发`;
+      otpTimer = setInterval(() => {
+        otpCooldown -= 1;
+        if (otpCooldown <= 0) {
+          clearInterval(otpTimer);
+          btn.disabled = false;
+          btn.textContent = '获取邮箱验证码';
+        } else {
+          btn.textContent = `${otpCooldown}s 后重发`;
+        }
+      }, 1000);
+    }
+
+    // Event bindings
+    document.querySelectorAll('[data-copy-qq]').forEach(btn => {
+      btn.addEventListener('click', () => copyText('678591767', '已复制官方 QQ 群号：678591767'));
+    });
+
+    document.getElementById('mobileMenuBtn').addEventListener('click', () => {
+      document.getElementById('mobileMenu').classList.toggle('hidden');
+    });
+
+    document.querySelectorAll('.mobile-nav-link').forEach(link => {
+      link.addEventListener('click', () => {
+        document.getElementById('mobileMenu').classList.add('hidden');
+      });
+    });
+
+    document.querySelectorAll('.filter-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeFilter = btn.dataset.filter;
+        document.querySelectorAll('.filter-pill').forEach(b => {
+          const isSelected = b.dataset.filter === activeFilter;
+          b.className = `filter-pill ${isSelected ? 'pill-btn-primary' : 'pill-btn-secondary'} rounded-full px-3.5 py-1.5 text-xs font-medium`;
+        });
+        renderFeatures();
+      });
+    });
+
+    document.getElementById('captchaImgBtn').addEventListener('click', fetchMathCaptcha);
+    document.getElementById('refreshCaptchaBtn').addEventListener('click', fetchMathCaptcha);
+
+    document.getElementById('sendOtpBtn').addEventListener('click', () => {
+      setFormFeedback('');
+      const email = document.getElementById('regEmail').value.trim().toLowerCase();
+      const cap = document.getElementById('regCaptcha').value.trim();
+
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setFormFeedback('请输入有效的邮箱地址。', false);
+        return;
+      }
+      if (!captchaToken) {
+        setFormFeedback('请先等待或点击刷新图形验证码。', false);
+        return;
+      }
+      if (!/^\d{1,4}$/.test(cap)) {
+        setFormFeedback('请输入右侧图形算术计算结果。', false);
+        return;
+      }
+
+      const btn = document.getElementById('sendOtpBtn');
+      btn.disabled = true;
+      const hp = getHoneypots();
+
+      fetch(API_BASE + '/v1/auth/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          purpose: 'register',
+          captcha_token: captchaToken,
+          captcha_answer: cap,
+          website: hp.website,
+          hp_field: hp.hp_field
+        })
+      })
+        .then((resp) => resp.json().then((data) => ({ ok: resp.ok, data })))
+        .then((res) => {
+          if (!res.ok) {
+            btn.disabled = false;
+            fetchMathCaptcha();
+            setFormFeedback(parseApiError(res.data, '验证码发送失败，请稍后再试。'), false);
+            return;
+          }
+          const cd = Number((res.data && res.data.cooldown_seconds) || 60);
+          startOtpCooldown(cd);
+          fetchMathCaptcha();
+          showToast(`验证码已发送至 ${email}，请填写新图形验证码完成注册。`);
+        })
+        .catch(() => {
+          btn.disabled = false;
+          setFormFeedback('网络异常，无法连接注册服务。', false);
+        });
+    });
+
+    document.getElementById('registerForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      setFormFeedback('');
+
+      const email = document.getElementById('regEmail').value.trim().toLowerCase();
+      const cap = document.getElementById('regCaptcha').value.trim();
+      const otp = document.getElementById('regOtp').value.trim();
+      const pwd = document.getElementById('regPassword').value;
+      const nick = document.getElementById('regNickname').value.trim();
+      const inviteCode = document.getElementById('regInviteCode').value.trim().toUpperCase();
+
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setFormFeedback('请输入有效的邮箱地址。', false);
+        return;
+      }
+      if (!captchaToken) {
+        setFormFeedback('请先等待或点击刷新图形验证码。', false);
+        return;
+      }
+      if (!/^\d{1,4}$/.test(cap)) {
+        setFormFeedback('请输入右侧图形算术计算结果。', false);
+        return;
+      }
+      if (!/^\d{6}$/.test(otp)) {
+        setFormFeedback('请输入 6 位数字邮箱验证码。', false);
+        return;
+      }
+      if (pwd.length < 8) {
+        setFormFeedback('密码长度至少为 8 位。', false);
+        return;
+      }
+
+      const submitBtn = document.getElementById('submitBtn');
+      const defaultSubmitText = '立即注册并领取 50 积分';
+      submitBtn.disabled = true;
+      submitBtn.textContent = '正在提交注册...';
+
+      const hp = getHoneypots();
+      const payload = {
+        email,
+        otp_code: otp,
+        password: pwd,
+        display_name: nick,
+        nickname: nick,
+        device_fingerprint: deviceFingerprint,
+        platform: 'web',
+        captcha_token: captchaToken,
+        captcha_answer: cap,
+        website: hp.website,
+        hp_field: hp.hp_field
+      };
+      if (signupRef) {
+        payload.ref = signupRef;
+      }
+      if (inviteCode) {
+        payload.invite_code = inviteCode;
+      }
+
+      fetch(API_BASE + '/v1/auth/register', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Jarvis-Platform': 'web'
+        },
+        body: JSON.stringify(payload)
+      })
+        .then((resp) => resp.json().then((data) => ({ ok: resp.ok, data })))
+        .then((res) => {
+          submitBtn.disabled = false;
+          submitBtn.textContent = defaultSubmitText;
+
+          if (!res.ok) {
+            fetchMathCaptcha();
+            setFormFeedback(parseApiError(res.data, '注册失败，请检查输入信息。'), false);
+            return;
+          }
+
+          const d = res.data || {};
+          const credits = Number(d.bonus_credits != null ? d.bonus_credits : 50);
+          const msg = inviteCode
+            ? `注册成功！账号 ${email} 已获赠 ${credits} 积分并绑定邀请码 ${inviteCode}，现在即可登录客户端或 console.trumpcard.cn。`
+            : `注册成功！账号 ${email} 已获赠 ${credits} 积分，现在即可登录客户端与 console.trumpcard.cn。`;
+          setFormFeedback(msg, true);
+          showToast('注册成功！欢迎加入 JarvisAI');
+          document.getElementById('regOtp').value = '';
+          document.getElementById('regPassword').value = '';
+          fetchMathCaptcha();
+        })
+        .catch(() => {
+          submitBtn.disabled = false;
+          submitBtn.textContent = defaultSubmitText;
+          setFormFeedback('网络异常，请稍后重试。', false);
+        });
+    });
+
+    // Client modal
+    const modal = document.getElementById('clientModal');
+    function closeModal() {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+    document.querySelectorAll('[data-client]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const info = CLIENT_INFO[btn.dataset.client];
+        if (!info) return;
+        document.getElementById('modalTitle').textContent = info.title;
+        document.getElementById('modalDesc').textContent = info.desc;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      });
+    });
+    document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+    document.getElementById('confirmModalBtn').addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+
+    // Init
+    signupRef = resolveSignupRef();
+    deviceFingerprint = computeFingerprint();
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const inv = (params.get('invite') || '').trim().toUpperCase().slice(0, 16);
+      if (inv) document.getElementById('regInviteCode').value = inv;
+    } catch (_) {}
+    fetchMathCaptcha();
+    renderFeatures();
+  </script>
 </body>
 </html>
