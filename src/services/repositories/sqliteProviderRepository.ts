@@ -43,6 +43,7 @@ import {
   DEFAULT_NEW_CHAT_CONFIG,
   type NewChatDefaultConfig,
 } from '@/services/ai/modelSelection';
+import { hydrateModelWithSafeDefaults } from '@/services/providers/modelDefaultsResolver';
 
 type ProviderRow = {
   id: string;
@@ -305,7 +306,7 @@ function parseReasoningOptions(
 }
 
 function mapModel(row: ModelRow): ModelConfig {
-  return {
+  return hydrateModelWithSafeDefaults({
     id: row.id,
     providerId: row.provider_id,
     apiModelId: row.api_model_id,
@@ -345,7 +346,14 @@ function mapModel(row: ModelRow): ModelConfig {
     idleTimeoutMs: row.idle_timeout_ms,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-  };
+  });
+}
+
+let modelCreateSeq = 0;
+
+function nextModelId(now: number): string {
+  const seq = (modelCreateSeq++ & 0xffff).toString(16).padStart(4, '0');
+  return `mdl_${now.toString(36)}_${seq}`;
 }
 
 function mapPrice(row: PriceRow): PriceEntry {
@@ -508,9 +516,7 @@ export class SqliteProviderRepository implements ProviderRepository {
     const id =
       input.id && input.id.trim().length > 0
         ? input.id.trim()
-        : `mdl_${now.toString(36)}_${Math.floor(Math.random() * 0xffff)
-            .toString(16)
-            .padStart(4, '0')}`;
+        : nextModelId(now);
     await this.db.runAsync(
       `INSERT INTO models
         (id, provider_id, api_model_id, display_name, role_tag, enabled,

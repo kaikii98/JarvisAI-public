@@ -172,8 +172,8 @@ export async function testProviderConnection(
         message: fetchRes.message,
       };
     }
-    // 若模型列表不支持或失败且没有可测模型/价格，则直接返回模型列表探测结果
-    if (model === undefined || price === null || price === undefined) {
+    // 若模型列表不支持或失败且没有可测模型，则直接返回模型列表探测结果
+    if (model === undefined) {
       return {
         ok: false,
         field: null,
@@ -189,7 +189,7 @@ export async function testProviderConnection(
     return preflightResult('model', '请先添加一个模型，再发起真实对话探测。');
   }
 
-  // 3-5. HTTPS / 模型 / 价格
+  // 3-4. HTTPS / 模型（价格纯选填，不阻塞）
   const preflight = preflightConnection({
     hasName: true,
     hasBaseUrl: provider.baseUrl.trim().length > 0,
@@ -198,13 +198,12 @@ export async function testProviderConnection(
     hasKeySaved: hasKey,
     baseUrlIsHttps: provider.baseUrl.startsWith('https://'),
     allowInsecureHttp: provider.allowInsecureHttp,
-    hasPrice: price !== null && price !== undefined,
   });
   if (!preflight.ok) {
     return preflightResult(preflight.field, preflight.message);
   }
 
-  // 6. 预算预留（20 元全局硬顶，50/80/90 预警）
+  // 5. 预算预留（仅在用户主动开启硬停且有单价时拦截）
   let reservation: ReservationHandle;
   try {
     reservation = await budget.reserve({
@@ -213,7 +212,7 @@ export async function testProviderConnection(
       modelId: model.id,
       modelName: model.displayName,
       apiModelId: model.apiModelId,
-      price: price as PriceEntry,
+      price: price ?? null,
       fxRate: deps.fxRate,
       estimatedInputTokens: CONNECTION_TEST_INPUT_TOKEN_ESTIMATE,
       maxOutputTokens: Math.min(

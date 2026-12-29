@@ -86,6 +86,7 @@ describe('L3 单模型微调与推理条联动', () => {
       view.getByTestId('tune-display-name-input'),
       'Claude Sonnet 4.5 (微调)',
     );
+    await fireEvent.press(view.getByTestId('tune-toggle-advanced-btn'));
     await fireEvent.press(view.getByText('256K'));
     await fireEvent.press(view.getAllByText('32K')[1]!);
     await fireEvent(view.getByTestId('tune-vision-switch'), 'valueChange', true);
@@ -196,5 +197,58 @@ describe('L3 单模型微调与推理条联动', () => {
     // 4) 点击「移除该模型」触发删除回调
     await fireEvent.press(view.getByTestId('tune-delete-model-btn'));
     expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports one-click restore defaults in ModelTuneSheet', async () => {
+    const provider = await repository.createProvider({
+      name: 'Restore Provider',
+      vendorPreset: 'openai',
+      baseUrl: 'https://api.example.com/v1',
+      chatCompletionsPath: '/chat/completions',
+      modelsPath: '/models',
+      enabled: true,
+      allowInsecureHttp: false,
+    });
+    const model = await repository.createModel({
+      providerId: provider.id,
+      apiModelId: 'openai/gpt-4o',
+      displayName: 'Custom 4o',
+      roleTag: null,
+      enabled: true,
+      contextWindowTokens: 32768,
+      maxOutputTokens: 4096,
+      maxTokensField: 'max_tokens',
+      thinkingMode: 'disabled',
+      supportsTemperature: true,
+      supportsImages: false,
+      isUserModified: true,
+      firstReplyDelayMs: 60000,
+      idleTimeoutMs: 45000,
+    });
+    await useProviderStore.getState().hydrate(true);
+
+    const view = await render(
+      <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
+        <ModelTuneSheet
+          model={model}
+          onClose={jest.fn()}
+          onSave={async (updated, priceInput) =>
+            useProviderStore.getState().saveModel(updated, priceInput ?? null)
+          }
+          visible
+        />
+      </SafeAreaProvider>,
+    );
+
+    expect(view.getByTestId('tune-status-badge')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('tune-reset-defaults-btn'));
+    await fireEvent.press(view.getByTestId('tune-save-model-btn'));
+
+    await waitFor(async () => {
+      const reloaded = await repository.getModel(model.id);
+      expect(reloaded?.contextWindowTokens).toBe(128000);
+      expect(reloaded?.supportsImages).toBe(true);
+      expect(reloaded?.isUserModified).toBe(false);
+    });
   });
 });

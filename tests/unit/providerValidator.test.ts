@@ -106,16 +106,14 @@ describe('连接测试前置检查', () => {
     expect(preflightConnection(basePreflight)).toEqual({ ok: true });
   });
 
-  it('缺 Key / 缺价格 / 非 HTTPS 各自返回对应字段问题且不发请求', () => {
+  it('缺 Key / 非 HTTPS 各自返回对应字段问题；无价格默认放行', () => {
     expect(preflightConnection({ ...basePreflight, hasKeySaved: false })).toEqual({
       ok: false,
       field: 'apiKey',
       message: expect.stringContaining('API Key'),
     });
     expect(preflightConnection({ ...basePreflight, hasPrice: false })).toEqual({
-      ok: false,
-      field: 'price',
-      message: expect.stringContaining('价格'),
+      ok: true,
     });
     expect(
       preflightConnection({ ...basePreflight, baseUrlIsHttps: false }),

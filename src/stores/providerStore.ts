@@ -31,6 +31,10 @@ import {
   ModelMetadataService,
   type ModelMetadataSyncSummary,
 } from '@/services/providers/modelMetadataService';
+import {
+  resolvedPriceToNewPrice,
+  resolveModelDefaults,
+} from '@/services/providers/modelDefaultsResolver';
 import { validateModelConfig } from '@/services/providers/providerValidator';
 import {
   DEFAULT_NEW_CHAT_CONFIG,
@@ -621,22 +625,30 @@ export const useProviderStore = create<ProviderState>((set, get) => {
           continue;
         }
         try {
-          await repository.createModel({
+          const defaults = resolveModelDefaults(modelId);
+          const createdModel = await repository.createModel({
             providerId,
             apiModelId: modelId,
-            displayName: modelId,
+            displayName: defaults.matched ? defaults.displayName : modelId,
             roleTag: null,
             enabled: true,
-            contextWindowTokens: 32768,
-            maxOutputTokens: 2048,
+            contextWindowTokens: defaults.contextWindowTokens,
+            maxOutputTokens: defaults.maxOutputTokens,
             maxTokensField: 'max_tokens',
-            thinkingMode: 'omit',
-            supportsTemperature: true,
-            metadataSource: 'provider_models_endpoint',
+            thinkingMode: defaults.reasoning ? 'enabled' : 'omit',
+            supportsTemperature: !defaults.reasoning,
+            supportsImages: defaults.supportsImages,
+            supportsTools: defaults.supportsTools,
+            reasoningOptions: defaults.reasoningOptions,
+            metadataSource: defaults.matched ? 'preset_default' : 'fallback_default',
             isUserModified: false,
             firstReplyDelayMs: 60000,
             idleTimeoutMs: 45000,
           });
+          const defaultPrice = resolvedPriceToNewPrice(createdModel.id, defaults);
+          if (defaultPrice !== null) {
+            await repository.appendPrice(defaultPrice);
+          }
           existingIds.add(modelId);
           created += 1;
         } catch (error) {
@@ -728,8 +740,8 @@ export const useProviderStore = create<ProviderState>((set, get) => {
             ...input,
             id: existing.id,
             providerId: existing.providerId,
-            isUserModified: true,
-            metadataSource: existing.metadataSource ?? 'user',
+            isUserModified: input.isUserModified ?? existing.isUserModified,
+            metadataSource: input.metadataSource ?? existing.metadataSource ?? 'user',
           };
           await repository.updateModel(saved);
         } else {
@@ -741,12 +753,12 @@ export const useProviderStore = create<ProviderState>((set, get) => {
         }
         if (price !== null) {
           // 新建模型的 modelId 在创建后才存在；统一以 saved.id 为准。
-          // 表单保存的价格视为用户自定义价格：自动同步不得覆盖。
+          // 表单保存的价格默认视为用户自定义价格：自动同步不得覆盖；恢复默认时可显式传入 priceSource/priceStatus。
           await repository.appendPrice({
             ...price,
             modelId: saved.id,
-            priceSource: 'user',
-            priceStatus: 'user_defined',
+            priceSource: price.priceSource ?? 'user',
+            priceStatus: price.priceStatus ?? 'user_defined',
           });
         }
         const activePrice = await repository.getActivePrice(saved.id);

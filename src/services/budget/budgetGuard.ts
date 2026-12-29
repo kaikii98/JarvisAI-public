@@ -56,7 +56,21 @@ export class BudgetStateError extends Error {
 }
 
 export function formatMicroCny(microCny: number): string {
+  if (!Number.isFinite(microCny)) {
+    return '—';
+  }
   return `¥${(microCny / 1_000_000).toFixed(4)}`;
+}
+
+export function hasValidUnitPrice(
+  price: PriceEntry | null | undefined,
+): price is PriceEntry {
+  if (price === null || price === undefined) {
+    return false;
+  }
+  const hasInput = Number.isFinite(price.inputPerMtok) && price.inputPerMtok > 0;
+  const hasOutput = Number.isFinite(price.outputPerMtok) && price.outputPerMtok > 0;
+  return hasInput || hasOutput;
 }
 
 export interface BudgetStatus {
@@ -77,7 +91,7 @@ export interface ReserveInput {
   modelId: Id | null;
   modelName: string;
   apiModelId: string;
-  price: PriceEntry;
+  price: PriceEntry | null;
   fxRate: FxRate | null;
   estimatedInputTokens: number;
   maxOutputTokens: number;
@@ -191,42 +205,68 @@ export class BudgetGuard {
     };
   }
 
-  /** 请求前调用。返回预留句柄；预算不足时抛 BudgetExhaustedError。 */
+  /** 请求前调用。返回预留句柄；仅当用户主动开启硬停且配置了有效单价时才拦截。 */
   async reserve(input: ReserveInput): Promise<ReservationHandle> {
     return this.enqueue(async () => {
-      if (input.price.inputPerMtok <= 0 && input.price.outputPerMtok <= 0) {
-        // 价格未知（全 0）时不允许预留：真实消费不能按 0 成本放行。
-        throw new BudgetStateError(
-          '模型价格未配置（输入/输出价均为 0）；请先录入价格再发起真实请求。',
-        );
-      }
       const now = this.clock();
       const period = await this.ledger.ensureDevPeriod(
         TEST_BUDGET_TOTAL_MICRO_CNY,
       );
-      const estimate = estimateReservationMicroCny(
-        input.price,
-        input.fxRate,
-        input.estimatedInputTokens,
-        input.maxOutputTokens,
-      );
+      const config = await this.ledger.readBudgetConfig();
+      const unitPrice = hasValidUnitPrice(input.price) ? input.price : null;
+      const canComputeUsd =
+        unitPrice !== null &&
+        (unitPrice.currency !== 'USD' ||
+          (input.fxRate !== null &&
+            Number.isFinite(input.fxRate.rate) &&
+            input.fxRate.rate > 0));
+
+      let required = 0;
+      let fxRateUsed: number | null = null;
+      let priceCurrency: 'CNY' | 'USD' = 'CNY';
+      let inputPerMtok = 0;
+      let outputPerMtok = 0;
+      let cacheHitPerMtok = 0;
+      const priceId: Id | null = unitPrice?.id ?? input.price?.id ?? null;
+
+      if (unitPrice !== null && canComputeUsd) {
+        const estimate = estimateReservationMicroCny(
+          unitPrice,
+          input.fxRate,
+          input.estimatedInputTokens,
+          input.maxOutputTokens,
+        );
+        required = estimate.microCny;
+        fxRateUsed = estimate.fxRateUsed;
+        priceCurrency = unitPrice.currency;
+        inputPerMtok = unitPrice.inputPerMtok;
+        outputPerMtok = unitPrice.outputPerMtok;
+        cacheHitPerMtok = unitPrice.cacheHitPerMtok ?? unitPrice.inputPerMtok;
+      } else if (unitPrice !== null && !canComputeUsd && config.hardStopEnabled) {
+        // 仅在用户主动开启硬停且配置了美元单价但缺汇率时才拦截
+        estimateReservationMicroCny(
+          unitPrice,
+          input.fxRate,
+          input.estimatedInputTokens,
+          input.maxOutputTokens,
+        );
+      }
 
       const [used, reserved] = await Promise.all([
         this.ledger.getUsedMicroCny(),
         this.ledger.getReservedMicroCny(now),
       ]);
       const consumed = used + reserved;
-      const config = await this.ledger.readBudgetConfig();
       const level = budgetLevelFor(
         consumed,
         period.total_micro_cny,
         config.thresholds,
       );
-      const required = estimate.microCny;
 
-      // 硬停关闭为用户显式选择：超额时仍允许请求，但会在状态卡明确提示。
+      // 仅当用户主动开启硬上限且配置了有效单价时才拦截
       if (
         config.hardStopEnabled &&
+        unitPrice !== null &&
         (level === 'exhausted' || consumed + required > period.total_micro_cny)
       ) {
         throw new BudgetExhaustedError(
@@ -251,13 +291,13 @@ export class BudgetGuard {
         model_name: input.modelName,
         api_model_id: input.apiModelId,
         conversation_id: input.conversationId ?? null,
-        price_id: input.price.id,
+        price_id: priceId,
         time_band: 'all_day',
-        price_currency: input.price.currency,
-        input_price_per_mtok: input.price.inputPerMtok,
-        cache_hit_price_per_mtok: input.price.cacheHitPerMtok ?? input.price.inputPerMtok,
-        output_price_per_mtok: input.price.outputPerMtok,
-        fx_usd_cny: estimate.fxRateUsed,
+        price_currency: priceCurrency,
+        input_price_per_mtok: inputPerMtok,
+        cache_hit_price_per_mtok: cacheHitPerMtok,
+        output_price_per_mtok: outputPerMtok,
+        fx_usd_cny: fxRateUsed,
         reserved_micro_cny: required,
         input_tokens_estimated: Math.max(input.estimatedInputTokens, 0),
         max_output_tokens: input.maxOutputTokens,

@@ -400,12 +400,11 @@ describe('memory organizer · end to end', () => {
     expect(outcome.failure).toBe('no_model');
   });
 
-  it('falls back when the model has no price', async () => {
+  it('allows organizing when the model has no price', async () => {
     const outcome = await organizeWith('{}', {
       repo: providerRepo({ getActivePrice: jest.fn(async () => null) }),
     });
-    expect(outcome.enhanced).toBe(false);
-    expect(outcome.failure).toBe('price_missing');
+    expect(outcome.enhanced).toBe(true);
   });
 
   it('falls back when the budget refuses the reservation', async () => {

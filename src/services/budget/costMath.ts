@@ -34,18 +34,27 @@ export interface CostBreakdown {
   fxRateUsed: number | null;
 }
 
+function safePrice(value: number | null | undefined): number {
+  return value !== null && value !== undefined && Number.isFinite(value) && value > 0
+    ? value
+    : 0;
+}
+
 function effectiveCachePrice(price: PriceEntry): number {
   // 未配置缓存价时按输入价入账，宁可高估不允许低估。
-  return price.cacheHitPerMtok ?? price.inputPerMtok;
+  if (price.cacheHitPerMtok !== null && Number.isFinite(price.cacheHitPerMtok) && price.cacheHitPerMtok >= 0) {
+    return price.cacheHitPerMtok;
+  }
+  return safePrice(price.inputPerMtok);
 }
 
 function tokensToMicro(price: PriceEntry, usage: TokenUsageForCost): number {
   const billedInput = Math.max(usage.inputTokens - usage.cachedInputTokens, 0);
   const cached = Math.min(usage.cachedInputTokens, usage.inputTokens);
   const cachePrice = effectiveCachePrice(price);
-  const inputMicro = billedInput * price.inputPerMtok;
+  const inputMicro = billedInput * safePrice(price.inputPerMtok);
   const cachedMicro = cached * cachePrice;
-  const outputMicro = usage.outputTokens * price.outputPerMtok;
+  const outputMicro = usage.outputTokens * safePrice(price.outputPerMtok);
   return Math.ceil(inputMicro + cachedMicro + outputMicro);
 }
 
