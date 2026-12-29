@@ -6,9 +6,18 @@ import {
   type PresetModel,
   type ProviderCatalogEntry,
 } from '@/services/providers/providerCatalog';
+import {
+  resolvedPriceToNewPrice,
+  resolveModelDefaults,
+} from '@/services/providers/modelDefaultsResolver';
+import {
+  fetchProviderModels,
+  type ModelFetchResult,
+} from '@/services/providers/providerModelFetcher';
 import type { ShareModelSummary } from '@/services/providers/providerShareToken';
 import {
   deriveDefaultProviderName,
+  isValidHttpUrl,
   normalizeProviderBaseUrl,
   validateProviderConfig,
 } from '@/services/providers/providerValidator';
@@ -16,6 +25,7 @@ import { useProviderStore } from '@/stores/providerStore';
 import type { Id } from '@/types/jarvis-contracts';
 import type {
   ModelConfig,
+  NewPriceInput,
   ProviderConfig,
   ServiceType,
   VendorPreset,
@@ -150,6 +160,8 @@ export function useProviderForm({
   const [draftPresetModels, setDraftPresetModels] = useState<ModelConfig[]>([]);
   /** 记录草稿 model.id → 原始预设对象，用于在落库时保留价格信息，同时绝不污染静态常量。 */
   const sourcePresetByDraftIdRef = useRef<Map<string, PresetModel>>(new Map());
+  /** 记录草稿 model.id → 价格输入（包含手动添加、自动匹配预设、以及单模型微调修改的价格）。 */
+  const draftPricesByIdRef = useRef<Map<string, NewPriceInput | null>>(new Map());
   const [importedModels, setImportedModels] = useState<ShareModelSummary[]>([]);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -206,12 +218,15 @@ export function useProviderForm({
       catalogEntry.key === 'opencode_go' ? 'x-opencode-session' : '',
     );
     const sourceMap = new Map<string, PresetModel>();
+    const priceMap = new Map<string, NewPriceInput | null>();
     const cloned = catalogEntry.models.map((presetModel, idx) => {
       const draft = clonePresetToDraftModel(presetModel, idx);
       sourceMap.set(draft.id, { ...presetModel });
+      priceMap.set(draft.id, presetPriceToNewPrice('', presetModel));
       return draft;
     });
     sourcePresetByDraftIdRef.current = sourceMap;
+    draftPricesByIdRef.current = priceMap;
     setDraftPresetModels(cloned);
     if (paramBaseUrl === null && catalogEntry.baseUrl === null) {
       setShowAdvanced(true);
@@ -290,21 +305,85 @@ export function useProviderForm({
     );
   };
 
-  const updateDraftPresetModel = (updated: ModelConfig) => {
+  const updateDraftPresetModel = (
+    updated: ModelConfig,
+    priceInput?: NewPriceInput | null,
+  ) => {
+    if (priceInput !== undefined) {
+      draftPricesByIdRef.current.set(updated.id, priceInput);
+    }
     setDraftPresetModels((current) =>
-      current.map((item) =>
-        item.id === updated.id
-          ? { ...updated, isUserModified: true }
-          : item,
-      ),
+      current.map((item) => (item.id === updated.id ? updated : item)),
     );
   };
 
   const removeDraftPresetModel = (draftId: string) => {
     sourcePresetByDraftIdRef.current.delete(draftId);
+    draftPricesByIdRef.current.delete(draftId);
     setDraftPresetModels((current) =>
       current.filter((item) => item.id !== draftId),
     );
+  };
+
+  const getDraftPrice = (draftId: string): NewPriceInput | null => {
+    return draftPricesByIdRef.current.get(draftId) ?? null;
+  };
+
+  const addDraftCustomModel = (payload: {
+    apiModelId: string;
+    displayName: string;
+    contextWindowTokens: number;
+    maxOutputTokens: number;
+    supportsImages: boolean;
+    reasoning: boolean;
+    priceInput: NewPriceInput | null;
+    isUserModified: boolean;
+    metadataSource: string;
+  }): boolean => {
+    const id = payload.apiModelId.trim();
+    if (id.length === 0) {
+      return false;
+    }
+    if (draftPresetModels.some((item) => item.apiModelId.trim() === id)) {
+      return false;
+    }
+    const now = Date.now();
+    const draftId = `draft_manual_${now}_${id}`;
+    draftPricesByIdRef.current.set(draftId, payload.priceInput);
+    setDraftPresetModels((current) => [
+      ...current,
+      {
+        id: draftId,
+        providerId: 'new',
+        apiModelId: id,
+        displayName: payload.displayName.trim() || id,
+        roleTag: null,
+        enabled: true,
+        contextWindowTokens: payload.contextWindowTokens,
+        maxOutputTokens: payload.maxOutputTokens,
+        maxTokensField: 'max_tokens',
+        thinkingMode: payload.reasoning ? 'enabled' : 'omit',
+        supportsTemperature: !payload.reasoning,
+        supportsImages: payload.supportsImages,
+        supportsTools: true,
+        reasoningOptions: payload.reasoning
+          ? [{ type: 'toggle' as const }]
+          : null,
+        defaultThinkingLevel: null,
+        metadataSource: payload.metadataSource,
+        metadataUpdatedAt: null,
+        metadataVerifiedAt: null,
+        contextStatus: null,
+        reasoningStatus: null,
+        isUserModified: payload.isUserModified,
+        metadataNote: null,
+        firstReplyDelayMs: 60000,
+        idleTimeoutMs: 45000,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    return true;
   };
 
   const addDraftPresetModels = (
@@ -326,32 +405,43 @@ export function useProviderForm({
         continue;
       }
       existingIds.add(id);
-      const displayName =
-        parsedIds.length === 1 && optionalDisplayName && optionalDisplayName.trim().length > 0
-          ? optionalDisplayName.trim()
+      const defaults = resolveModelDefaults(id);
+      const hasCustomName =
+        parsedIds.length === 1 &&
+        optionalDisplayName !== undefined &&
+        optionalDisplayName.trim().length > 0;
+      const displayName = hasCustomName
+        ? optionalDisplayName.trim()
+        : defaults.matched
+          ? defaults.displayName
           : id;
+      const draftId = `draft_manual_${now}_${i}_${id}`;
+      draftPricesByIdRef.current.set(
+        draftId,
+        resolvedPriceToNewPrice('', defaults),
+      );
       additions.push({
-        id: `draft_manual_${now}_${i}_${id}`,
+        id: draftId,
         providerId: 'new',
         apiModelId: id,
         displayName,
         roleTag: null,
         enabled: true,
-        contextWindowTokens: 131072,
-        maxOutputTokens: 16384,
+        contextWindowTokens: defaults.contextWindowTokens,
+        maxOutputTokens: defaults.maxOutputTokens,
         maxTokensField: 'max_tokens',
-        thinkingMode: 'omit',
-        supportsTemperature: true,
-        supportsImages: false,
-        supportsTools: false,
-        reasoningOptions: null,
+        thinkingMode: defaults.reasoning ? 'enabled' : 'omit',
+        supportsTemperature: !defaults.reasoning,
+        supportsImages: defaults.supportsImages,
+        supportsTools: defaults.supportsTools,
+        reasoningOptions: defaults.reasoningOptions,
         defaultThinkingLevel: null,
-        metadataSource: 'user',
+        metadataSource: defaults.matched ? 'preset_default' : 'fallback_default',
         metadataUpdatedAt: null,
         metadataVerifiedAt: null,
         contextStatus: null,
         reasoningStatus: null,
-        isUserModified: true,
+        isUserModified: false,
         metadataNote: null,
         firstReplyDelayMs: 60000,
         idleTimeoutMs: 45000,
@@ -363,6 +453,57 @@ export function useProviderForm({
       setDraftPresetModels((current) => [...current, ...additions]);
     }
     return additions.length;
+  };
+
+  const fetchDraftModels = async (): Promise<ModelFetchResult> => {
+    const normalizedUrl = normalizeProviderBaseUrl(baseUrl).normalized;
+    const urlCheck = isValidHttpUrl(normalizedUrl);
+    if (!urlCheck.ok) {
+      return {
+        ok: false,
+        phase: 'unsupported',
+        message: urlCheck.reason,
+        httpStatus: null,
+        providerCode: null,
+      };
+    }
+    const key = apiKeyInput.trim();
+    if (key.length === 0) {
+      return {
+        ok: false,
+        phase: 'no_key',
+        message: '请先填写 API Key，再拉取可用模型。',
+        httpStatus: null,
+        providerCode: null,
+      };
+    }
+    const tempProvider: ProviderConfig = {
+      id: 'draft',
+      name: name.trim() || deriveDefaultProviderName(normalizedUrl) || 'draft',
+      vendorPreset,
+      protocol: 'openai_chat',
+      baseUrl: normalizedUrl,
+      chatCompletionsPath: chatPath.trim() || '/chat/completions',
+      modelsPath: modelsPath.trim() || '/models',
+      enabled: true,
+      serviceType,
+      presetKey,
+      allowInsecureHttp,
+      supportsStream: true,
+      supportsUsage: true,
+      supportsStreamUsage: false,
+      supportsModelsEndpoint: true,
+      health: {
+        status: 'unknown',
+        checkedAt: null,
+        latencyMs: null,
+        errorCode: null,
+      },
+      sortOrder: 0,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    return fetchProviderModels(tempProvider, key);
   };
 
   const persistProvider = async (): Promise<Id | null> => {
@@ -417,9 +558,10 @@ export function useProviderForm({
           }
           const sourcePreset = sourcePresetByDraftIdRef.current.get(item.id);
           const priceInput =
-            sourcePreset !== undefined
+            draftPricesByIdRef.current.get(item.id) ??
+            (sourcePreset !== undefined
               ? presetPriceToNewPrice('', sourcePreset)
-              : null;
+              : null);
           await saveModelAction(
             {
               providerId: createdId,
@@ -527,6 +669,9 @@ export function useProviderForm({
     updateDraftPresetModel,
     removeDraftPresetModel,
     addDraftPresetModels,
+    addDraftCustomModel,
+    getDraftPrice,
+    fetchDraftModels,
     showAdvanced,
     setShowAdvanced,
     formError,

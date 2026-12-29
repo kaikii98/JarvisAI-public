@@ -46,6 +46,9 @@ export function formatDate(epochMs: EpochMs): string {
 }
 
 export function formatMicroCny(microCny: number, digits = 2): string {
+  if (!Number.isFinite(microCny)) {
+    return '—';
+  }
   return `¥${(microCny / MICRO_PER_CNY).toFixed(digits)}`;
 }
 

@@ -628,8 +628,7 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
       const needsProvider =
         result.reason === 'no_provider' ||
         result.reason === 'no_model' ||
-        result.reason === 'no_api_key' ||
-        result.reason === 'price_missing';
+        result.reason === 'no_api_key';
       Alert.alert(
         needsProvider ? '还没有可用的模型' : '无法发送',
         result.message ?? '请稍后重试。',

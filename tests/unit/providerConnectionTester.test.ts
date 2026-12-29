@@ -196,12 +196,15 @@ describe('连接测试编排', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('前置检查：价格未配置不发真实请求', async () => {
+  it('价格未配置时默认放行真实连接探测（零价格记账）', async () => {
     const { deps } = await makeHarness({ price: null });
-    const result = await testProviderConnection(deps);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.field).toBe('price');
+    const result = await testProviderConnection({
+      ...deps,
+      adapter: successAdapter,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.costMicroCny).toBe(0);
     }
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -237,15 +240,18 @@ describe('连接测试编排', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('价格未知（全 0）被预算守护拒绝而不是记 0 成本', async () => {
+  it('价格未知（全 0）默认放行且不产生 NaN', async () => {
     const { deps } = await makeHarness({
       price: { ...PRICE, inputPerMtok: 0, outputPerMtok: 0 },
     });
-    const result = await testProviderConnection(deps);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.phase).toBe('budget');
-      expect(result.message).toContain('价格未配置');
+    const result = await testProviderConnection({
+      ...deps,
+      adapter: successAdapter,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.costMicroCny).toBe(0);
+      expect(Number.isFinite(result.costMicroCny)).toBe(true);
     }
   });
 
@@ -375,8 +381,13 @@ describe('连接测试编排', () => {
     expect(logs).toHaveLength(1);
   });
 
-  it('预算耗尽：budget 阶段拒绝，真实请求零发起', async () => {
+  it('开启硬停且有有效单价时，预算耗尽：budget 阶段拒绝，真实请求零发起', async () => {
     const { deps, harness } = await makeHarness();
+    await deps.budget.saveConfig({
+      limitMicroCny: 20_000_000,
+      thresholds: [50, 80, 90],
+      hardStopEnabled: true,
+    });
     await harness.db.runAsync(
       `INSERT INTO api_usage_logs
         (id, created_at, period_id, ledger, entry_source, request_status,

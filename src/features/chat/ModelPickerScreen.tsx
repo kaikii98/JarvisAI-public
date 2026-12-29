@@ -156,7 +156,6 @@ export function ModelPickerScreen() {
     const meta = [
       item.provider.name,
       serviceTypeLabel(item.provider.serviceType),
-      item.hasPrice ? null : '未配置价格',
       item.capabilities.length > 0 ? item.capabilities.join('/') : null,
     ]
       .filter(Boolean)
@@ -177,7 +176,7 @@ export function ModelPickerScreen() {
     <>
       <Stack.Screen options={{ title: '选择模型' }} />
       <Screen
-        subtitle="切换只影响后续消息；历史与已产生费用不变。所有按量请求共用开发预算。"
+        subtitle="切换只影响后续消息；历史对话记录不变。"
         title="选择模型"
       >
         {selection !== null ? (

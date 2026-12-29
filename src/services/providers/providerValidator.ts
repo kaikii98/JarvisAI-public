@@ -158,7 +158,7 @@ export function validateModelConfig(
   return issues;
 }
 
-/** 连接测试前置检查：配置完整性 → 密钥存在 → HTTPS → 模型 → 价格。 */
+/** 连接测试前置检查：配置完整性 → 密钥存在 → HTTPS → 模型（价格纯选填，不阻塞）。 */
 export type ConnectionPreflight =
   | { ok: true }
   | { ok: false; field: string; message: string };
@@ -171,7 +171,7 @@ export function preflightConnection(input: {
   hasKeySaved: boolean;
   baseUrlIsHttps: boolean;
   allowInsecureHttp: boolean;
-  hasPrice: boolean;
+  hasPrice?: boolean;
 }): ConnectionPreflight {
   if (!input.hasName) {
     return { ok: false, field: 'name', message: 'Provider 名称未保存。' };
@@ -205,13 +205,6 @@ export function preflightConnection(input: {
       ok: false,
       field: 'apiModelId',
       message: '测试模型未配置，请至少添加一个模型。',
-    };
-  }
-  if (!input.hasPrice) {
-    return {
-      ok: false,
-      field: 'price',
-      message: '模型价格未配置；价格未知时不允许发起真实请求。',
     };
   }
   return { ok: true };

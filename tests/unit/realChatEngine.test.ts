@@ -447,22 +447,34 @@ describe('RealChatEngine', () => {
     expect(harness.calls).toHaveLength(0);
   });
 
-  it('价格缺失：price_missing 且不调用 adapter', async () => {
+  it('价格缺失时默认放行并调用 adapter（按 Token 统计，零费用记账）', async () => {
     harness = await createHarness({ price: null });
     const result = await harness.engine.run({
       ...RUN_INPUT_BASE,
       history: [userMessage('你好')],
       onDelta: () => undefined,
     });
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.phase).toBe('price_missing');
+    expect(result.ok).toBe(true);
+    expect(harness.calls).toHaveLength(1);
+    if (result.ok) {
+      expect(result.costMicroCny).toBe(0);
     }
-    expect(harness.calls).toHaveLength(0);
   });
 
-  it('预算耗尽：budget 拒绝且不发请求', async () => {
+  it('开启硬停且有有效单价时，预算耗尽拒绝且不发请求', async () => {
     harness = await createHarness();
+    await harness.db.runAsync(
+      `INSERT INTO app_settings (setting_key, setting_value, value_type, updated_at)
+       VALUES ('budget.config.v1', ?, 'json', ?)`,
+      [
+        JSON.stringify({
+          limitMicroCny: 20000000,
+          thresholds: [50, 80, 90],
+          hardStopEnabled: true,
+        }),
+        Date.now(),
+      ],
+    );
     await harness.db.runAsync(
       `INSERT INTO api_usage_logs
         (id, created_at, period_id, ledger, entry_source, request_status,

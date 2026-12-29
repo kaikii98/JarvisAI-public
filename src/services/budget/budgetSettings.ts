@@ -28,7 +28,7 @@ export const DEFAULT_BUDGET_THRESHOLDS: BudgetThresholds = [50, 80, 90];
 export const DEFAULT_BUDGET_CONFIG: BudgetConfig = {
   limitMicroCny: DEFAULT_BUDGET_LIMIT_MICRO_CNY,
   thresholds: DEFAULT_BUDGET_THRESHOLDS,
-  hardStopEnabled: true,
+  hardStopEnabled: false,
 };
 
 export interface BudgetConfigInput {
@@ -105,7 +105,7 @@ export function parseBudgetConfig(raw: string | null): BudgetConfig {
     const checked = validateBudgetConfig({
       limitCny: limit / 1_000_000,
       thresholds,
-      hardStopEnabled: parsed.hardStopEnabled !== false,
+      hardStopEnabled: parsed.hardStopEnabled === true,
     });
     return checked.ok ? checked.config : DEFAULT_BUDGET_CONFIG;
   } catch {

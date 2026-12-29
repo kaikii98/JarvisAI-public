@@ -6,6 +6,7 @@ import {
   BudgetExhaustedError,
   BudgetStateError,
   formatMicroCny,
+  hasValidUnitPrice,
 } from '@/services/budget/budgetGuard';
 import { MissingFxRateError } from '@/services/budget/costMath';
 import type { SecureKeyStore } from '@/services/security/apiKeyStore';
@@ -447,14 +448,14 @@ export class RealChatEngine implements ChatEngine {
         message: `Provider「${resolved.provider.name}」未保存 API Key，请在 Provider 编辑页填写。`,
       };
     }
-    if (resolved.price === null) {
-      return {
-        ok: false,
-        reason: 'price_missing',
-        message: `模型「${resolved.model.displayName}」未配置价格，无法进行受控的真实请求。`,
-      };
-    }
-    if (resolved.price.currency === 'USD' && resolved.fxRate === null) {
+    const status = await this.deps.budget.status();
+    const hasPrice = hasValidUnitPrice(resolved.price);
+    if (
+      hasPrice &&
+      resolved.price?.currency === 'USD' &&
+      resolved.fxRate === null &&
+      status.hardStopEnabled
+    ) {
       return {
         ok: false,
         reason: 'fx_missing',
@@ -462,9 +463,8 @@ export class RealChatEngine implements ChatEngine {
       };
     }
 
-    const status = await this.deps.budget.status();
-    // 与 BudgetGuard.reserve 同一口径：硬停关闭时超额仍放行（UI-POLISH-02）。
-    if (status.level === 'exhausted' && status.hardStopEnabled) {
+    // 仅当用户主动开启硬上限且配置了有效单价时才拦截
+    if (hasPrice && status.level === 'exhausted' && status.hardStopEnabled) {
       return {
         ok: false,
         reason: 'budget',
@@ -524,16 +524,6 @@ export class RealChatEngine implements ChatEngine {
           }
         }
         if (cloudSelection === null) {
-          if (candidate.price === null) {
-            return this.failure('price_missing', '模型未配置价格。', candidateInfo);
-          }
-          if (candidate.price.currency === 'USD' && candidate.fxRate === null) {
-            return this.failure(
-              'fx_missing',
-              '美元计价缺少有效汇率配置。',
-              candidateInfo,
-            );
-          }
           resolved = candidate;
         }
       }
@@ -670,8 +660,8 @@ export class RealChatEngine implements ChatEngine {
             target.provider.id === resolved.provider.id
               ? bearerKey
               : await this.deps.keyStore.readApiKey(target.provider.id);
-          if (targetKey === null || target.price === null) {
-            throw new Error('所选模型缺少有效的 API Key 或价格配置。');
+          if (targetKey === null) {
+            throw new Error('所选模型缺少有效的 API Key。');
           }
           const estimatedIn = estimateConversationTokens(req.messages);
           const reservation = await this.deps.budget.reserve({
@@ -991,7 +981,7 @@ export class RealChatEngine implements ChatEngine {
 
       const estimatedInputTokens = estimateConversationTokens(conversation);
       let reservation: Awaited<ReturnType<BudgetGuard['reserve']>> | null = null;
-      if (!isCloud && resolved !== null && resolved.price !== null) {
+      if (!isCloud && resolved !== null) {
         try {
           reservation = await this.deps.budget.reserve({
             conversationId: input.conversationId,

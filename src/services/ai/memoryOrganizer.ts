@@ -379,12 +379,6 @@ export class MemoryOrganizer {
         `Provider「${resolved.provider.name}」未保存 API Key。`,
       );
     }
-    if (resolved.price === null) {
-      return this.fail(overview, 'price_missing', '默认模型未配置价格，已跳过 AI 整理。');
-    }
-    if (resolved.price.currency === 'USD' && resolved.fxRate === null) {
-      return this.fail(overview, 'fx_missing', '美元计价缺少汇率，已跳过 AI 整理。');
-    }
 
     const prompt = buildOverviewPrompt(overview);
     const estimatedInputTokens =
