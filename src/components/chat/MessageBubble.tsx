@@ -85,6 +85,9 @@ export function MessageBubble({
   const [externalMediaItem, setExternalMediaItem] = useState<JaiMediaFileItem | null>(null);
   const isUser = message.role === 'user';
   const isStreaming = message.status === 'streaming';
+  const isSandboxMessage = Boolean(
+    !isUser && toolTraces?.some((t) => t.name === 'run_local_sandbox'),
+  );
   const showMemoryCount =
     !isUser && memoryCount !== undefined && memoryCount > 0;
   const attachments = message.attachments ?? [];
@@ -276,7 +279,13 @@ export function MessageBubble({
             <View style={{ gap: 6 }}>
               {splitContentWithViz(message.content).map((seg, idx) => {
                 if (seg.kind === 'markdown') {
-                  return <MarkdownText content={seg.text} key={`md-${idx}`} />;
+                  return (
+                    <MarkdownText
+                      content={seg.text}
+                      isSandbox={isSandboxMessage}
+                      key={`md-${idx}`}
+                    />
+                  );
                 }
                 if (seg.kind === 'viz') {
                   return <JaiVizRenderer key={`viz-${idx}`} spec={seg.spec} />;

@@ -6,9 +6,11 @@ import {
   type InlineSegment,
   type MarkdownBlock,
 } from '@/utils/markdown';
+import { CodeBlockCard } from './CodeBlockCard';
 
 type MarkdownTextProps = {
   content: string;
+  isSandbox?: boolean;
 };
 
 const MONOSPACE_FONT = Platform.select({
@@ -79,6 +81,7 @@ function Block({
   codeBackground,
   borderColor,
   secondaryColor,
+  isSandbox,
 }: {
   block: MarkdownBlock;
   textColor: string;
@@ -86,6 +89,7 @@ function Block({
   codeBackground: string;
   borderColor: string;
   secondaryColor: string;
+  isSandbox?: boolean;
 }) {
   switch (block.type) {
     case 'heading': {
@@ -165,27 +169,11 @@ function Block({
       );
     case 'code':
       return (
-        <View style={[styles.codeBlock, { backgroundColor: codeBackground }]}>
-          {block.language !== null ? (
-            <Text style={[styles.codeLanguage, { color: secondaryColor }]}>
-              {block.language}
-            </Text>
-          ) : null}
-          <ScrollView
-            directionalLockEnabled
-            horizontal
-            nestedScrollEnabled
-            showsHorizontalScrollIndicator
-            style={styles.codeScroll}
-          >
-            <Text
-              selectable
-              style={[styles.codeText, { color: textColor }]}
-            >
-              {block.code}
-            </Text>
-          </ScrollView>
-        </View>
+        <CodeBlockCard
+          code={block.code}
+          isSandbox={isSandbox}
+          language={block.language}
+        />
       );
     case 'table':
       return (
@@ -262,7 +250,7 @@ function Block({
  * 轻量 Markdown 渲染：标题、段落、列表、引用、行内强调和围栏代码块。
  * 不依赖 WebView 或第三方 Markdown 包。
  */
-export function MarkdownText({ content }: MarkdownTextProps) {
+export function MarkdownText({ content, isSandbox = false }: MarkdownTextProps) {
   const theme = useColorTheme();
   const blocks = parseMarkdown(content);
 
@@ -274,6 +262,7 @@ export function MarkdownText({ content }: MarkdownTextProps) {
           borderColor={theme.colors.separator}
           codeBackground={theme.colors.codeBg}
           codeColor={theme.colors.text}
+          isSandbox={isSandbox}
           key={block.key}
           secondaryColor={theme.colors.textSecondary}
           textColor={theme.colors.aiBubbleText}
