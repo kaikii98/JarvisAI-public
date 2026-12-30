@@ -22,7 +22,6 @@ import { ENABLE_VOICE_FEATURES } from '@/services/voice/voiceFeatureFlag';
 
 const MIN_INPUT_HEIGHT = 40;
 const MAX_INPUT_HEIGHT = 140;
-const MAX_MESSAGE_LENGTH = 8000;
 
 export type ChatComposerHandle = {
   focus: () => void;
@@ -84,7 +83,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
       }
     }, [value]);
 
-    const showCounter = value.length >= 7000;
+    const showCounter = value.length >= 3500;
 
     return (
       <View
@@ -141,7 +140,6 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
             accessibilityLabel="消息输入框"
             autoCapitalize="sentences"
             autoCorrect
-            maxLength={MAX_MESSAGE_LENGTH}
             multiline
             onChangeText={onChangeText}
             onContentSizeChange={(event) => {
@@ -323,14 +321,11 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
             style={[
               styles.counter,
               {
-                color:
-                  value.length >= MAX_MESSAGE_LENGTH
-                    ? theme.colors.warning
-                    : theme.colors.textTertiary,
+                color: theme.colors.textTertiary,
               },
             ]}
           >
-            {value.length} / {MAX_MESSAGE_LENGTH}
+            {value.length} 字符（超过 4000 将自动折叠为文本附件）
           </Text>
         ) : null}
       </View>

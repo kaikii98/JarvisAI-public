@@ -83,6 +83,8 @@ import {
   jarvisHubClient,
   toCloudModelId,
 } from '@/services/auth/authClient';
+import { sanitizeOutboundMessages } from './outboundSanitizer';
+import { repairToolCallSequence } from './toolSequenceRepair';
 import { useProviderStore } from '@/stores/providerStore';
 
 /**
@@ -690,7 +692,9 @@ export class RealChatEngine implements ChatEngine {
               { bearerKey: targetKey },
               {
                 apiModelId: target.model.apiModelId,
-                messages: req.messages,
+                messages: sanitizeOutboundMessages(
+                  repairToolCallSequence(req.messages),
+                ),
                 maxOutputTokens: req.maxOutputTokens ?? target.model.maxOutputTokens,
                 temperature: req.temperature ?? chatTemperature,
                 maxTokensField:
@@ -1042,11 +1046,14 @@ export class RealChatEngine implements ChatEngine {
             ? undefined
             : input.reasoningEffort;
 
+        const outboundMessages = sanitizeOutboundMessages(
+          repairToolCallSequence(conversation),
+        );
         if (isCloud) {
           roundResult = await jarvisHubClient.streamCloudChatCompletion(
             {
               model: effectiveApiModelId,
-              messages: conversation,
+              messages: outboundMessages,
               temperature: roundTemp,
               maxTokens: null,
               reasoningEffort,
@@ -1080,7 +1087,7 @@ export class RealChatEngine implements ChatEngine {
             { bearerKey: bearerKey! },
             {
               apiModelId: resolved!.model.apiModelId,
-              messages: conversation,
+              messages: outboundMessages,
               maxOutputTokens: resolved!.model.maxOutputTokens,
               temperature: roundTemp,
               maxTokensField:

@@ -14,7 +14,6 @@ import {
   Text,
   TextInput,
   View,
-  type AlertButton,
 } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,6 +25,7 @@ import { ChatComposer, type ChatComposerHandle } from '@/components/chat/ChatCom
 import { SandboxCodingBar } from '@/components/chat/SandboxCodingBar';
 import { ChatHeader } from '@/components/chat/ChatHeader';
 import { ChatList } from '@/components/chat/ChatList';
+import { MessageActionModal } from '@/components/chat/MessageActionModal';
 import { ProjectPickerSheet } from '@/components/chat/ProjectPickerSheet';
 import { RemoteProjectSheet } from '@/components/chat/RemoteProjectSheet';
 import { RemoteRunBanner } from '@/components/chat/RemoteRunBanner';
@@ -55,6 +55,10 @@ import {
   pickFromCamera,
   pickFromLibrary,
 } from '@/services/multimodal/attachmentPicker';
+import {
+  createPastedTextAttachment,
+  shouldCollapseLongPaste,
+} from '@/services/multimodal/pastedTextAttachment';
 import {
   buildSafeMemorySummaryFromMultimodal,
   type ChatAttachment,
@@ -255,6 +259,9 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
   const popoverScale = useRef(new Animated.Value(0.94)).current;
   const popoverOpacity = useRef(new Animated.Value(0)).current;
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [actionModalMessage, setActionModalMessage] =
+    useState<ChatMessage | null>(null);
+  const collapsingPasteRef = useRef(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const drawerProgress = useRef(new Animated.Value(0)).current;
 
@@ -721,37 +728,31 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
   };
 
   const handleMessageLongPress = (message: ChatMessage) => {
-    const actions: AlertButton[] = [
-      {
-        text: '复制',
-        onPress: () => handleCopy(message),
-      },
-    ];
-
-    if (message.role === 'assistant' && message.status !== 'streaming') {
-      actions.push({
-        text: '重新生成',
-        onPress: () => handleRegenerate(message),
-      });
-    }
-
-    actions.push(
-      {
-        text: '删除',
-        style: 'destructive',
-        onPress: () => handleDeleteMessage(message),
-      },
-      { text: '取消', style: 'cancel' },
-    );
-
-    Alert.alert(
-      '消息操作',
-      message.role === 'assistant'
-        ? '这是一条真实模型回复。'
-        : '选择要执行的操作。',
-      actions,
-    );
+    setActionModalMessage(message);
   };
+
+  const handleComposerChangeText = useCallback(
+    (nextText: string) => {
+      if (
+        !remoteMode &&
+        !collapsingPasteRef.current &&
+        shouldCollapseLongPaste(draft, nextText)
+      ) {
+        collapsingPasteRef.current = true;
+        setDraft('');
+        void createPastedTextAttachment(nextText)
+          .then((attachment) => {
+            setPendingAttachments((prev) => [...prev, attachment]);
+          })
+          .finally(() => {
+            collapsingPasteRef.current = false;
+          });
+        return;
+      }
+      setDraft(nextText);
+    },
+    [draft, remoteMode],
+  );
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -968,7 +969,7 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
             isGenerating={remoteMode ? remoteBusy : isGenerating || isSending}
             isRecordingVoice={isRecordingQuickVoice}
             isTranscribingVoice={isTranscribingQuickVoice}
-            onChangeText={setDraft}
+            onChangeText={handleComposerChangeText}
             onOpenAttachmentMenu={remoteMode ? undefined : handleOpenAttachmentMenu}
             onOpenVoiceMode={
               ENABLE_VOICE_FEATURES && !remoteMode
@@ -994,6 +995,17 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
       <ImagePreviewModal
         onClose={() => setPreviewImageUri(null)}
         uri={previewImageUri}
+      />
+
+      <MessageActionModal
+        message={actionModalMessage}
+        onClose={() => setActionModalMessage(null)}
+        onCopy={(msg) => {
+          void handleCopy(msg);
+        }}
+        onDelete={handleDeleteMessage}
+        onRegenerate={handleRegenerate}
+        visible={actionModalMessage !== null}
       />
 
       <VoiceModeModal
